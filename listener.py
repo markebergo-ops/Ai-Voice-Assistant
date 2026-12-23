@@ -110,6 +110,19 @@ class VoiceListener:
     def is_capturing(self) -> bool:
         return self._capture_event.is_set()
 
+    def resolve_confirmation(self, approved: bool):
+        """Resolve a pending confirmation from GUI button or spoken yes/no."""
+        pending = self._confirm_pending
+        if not pending:
+            return
+        self._confirm_pending = None
+        if approved:
+            self._commit_command(pending["heard"], pending["cmd"], pending["match"],
+                                 self._get_config(), skip_confirm=True)
+        else:
+            self._emit_status("Listening")
+            self._q.put(("info", "Confirmation denied; command cancelled."))
+
     def trigger_restart(self):
         """Ask listener loop to re-read config / audio device."""
         self._last_device_signature = None
@@ -466,7 +479,7 @@ class VoiceListener:
             if norm in ("yes", "yeah", "yep", "confirm", "okay", "ok", "do it"):
                 pending = self._confirm_pending
                 self._confirm_pending = None
-                self._commit_command(cleaned, pending["cmd"], pending["match"], cfg)
+                self._commit_command(cleaned, pending["cmd"], pending["match"], cfg, skip_confirm=True)
                 return
             if norm in ("no", "nope", "cancel", "abort", "never mind"):
                 self._confirm_pending = None
@@ -530,12 +543,12 @@ class VoiceListener:
         self._q.put(("awake", True))
         self._q.put(("info", "Wake word detected. Listening for command..." + (" (early)" if early else "")))
 
-    def _commit_command(self, heard: str, cmd: dict, match, cfg: dict):
+    def _commit_command(self, heard: str, cmd: dict, match, cfg: dict, skip_confirm: bool = False):
         action = (cmd.get("action") or "").lower()
         safety = (cmd.get("safety") or "auto").lower()
         destructive = (safety == "destructive" or (safety == "auto" and action in DESTRUCTIVE_ACTIONS))
         # Ambiguous destructive match -> require spoken confirmation
-        if destructive and match.tier in ("fuzzy", "intent") and match.score < 0.8:
+        if not skip_confirm and destructive and match.tier in ("fuzzy", "intent") and match.score < 0.8:
             self._confirm_pending = {
                 "cmd": cmd,
                 "heard": heard,

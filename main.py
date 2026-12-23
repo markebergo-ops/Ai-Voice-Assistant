@@ -253,11 +253,16 @@ def main():
             return self._real.is_capturing() if self._real else False
         def trigger_restart(self):
             if self._real: self._real.trigger_restart()
+        def resolve_confirmation(self, approved):
+            if self._real: self._real.resolve_confirmation(approved)
+        def update_config(self, new_config):
+            config.clear(); config.update(new_config)
 
     proxy = _ListenerProxy()
     app = AppGUI(config=config, event_queue=event_q, executor=executor, listener=proxy,
                  on_quit_app=on_quit_app, on_toggle_mute=on_toggle_mute,
-                 on_manual_command=on_manual_command, on_capture_toggle=on_capture_toggle)
+                 on_manual_command=on_manual_command, on_capture_toggle=on_capture_toggle,
+                 on_confirm_response=lambda approved: listener and listener.resolve_confirmation(approved))
 
     listener = VoiceListener(config=config, event_queue=event_q, get_config_callable=get_config)
     proxy._real = listener

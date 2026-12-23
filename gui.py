@@ -72,6 +72,7 @@ class CountdownDialog(ctk.CTkToplevel):
         self.geometry("440x230")
         self.resizable(False, False)
         self.attributes("-topmost", True)
+        self.action_name = action_name
         self.cancel_callback = cancel_callback
         self.get_remaining_callback = get_remaining_callback
         self._closed = False
@@ -122,9 +123,65 @@ class CountdownDialog(ctk.CTkToplevel):
             pass
 
 
+class ConfirmDialog(ctk.CTkToplevel):
+    """Non-blocking spoken/GUI confirmation (does not stop Tk event polling)."""
+
+    def __init__(self, parent, label: str, score: float, seconds: int, on_response):
+        super().__init__(parent)
+        self.title("Confirm voice command")
+        self.geometry("460x210")
+        self.resizable(False, False)
+        self.attributes("-topmost", True)
+        self.on_response = on_response
+        self._resolved = False
+        self._deadline = time.time() + seconds
+        self._total = max(seconds, 1)
+
+        self.grid_columnconfigure(0, weight=1)
+        self.title_lbl = ctk.CTkLabel(self, text=f"Did you say '{label}'?",
+                                      font=ctk.CTkFont(size=17, weight="bold"))
+        self.title_lbl.grid(row=0, column=0, padx=20, pady=(20, 6))
+        ctk.CTkLabel(self, text=f"Match score {score:.2f} — say 'yes' or 'no', or click below.",
+                     text_color="#aaaaaa").grid(row=1, column=0, padx=20, pady=(0, 10))
+        self.progress = ctk.CTkProgressBar(self, width=360)
+        self.progress.grid(row=2, column=0, padx=20, pady=8)
+        self.progress.set(1.0)
+        btns = ctk.CTkFrame(self, fg_color="transparent")
+        btns.grid(row=3, column=0, padx=20, pady=(8, 18))
+        ctk.CTkButton(btns, text="Yes, execute", fg_color="#2ecc71", text_color="#111111", width=140,
+                      command=lambda: self._finish(True)).grid(row=0, column=0, padx=8)
+        ctk.CTkButton(btns, text="No, cancel", fg_color="#c0392b", width=140,
+                      command=lambda: self._finish(False)).grid(row=0, column=1, padx=8)
+        self.protocol("WM_DELETE_WINDOW", lambda: self._finish(False))
+        self._tick()
+
+    def _tick(self):
+        if self._resolved:
+            return
+        remaining = max(0.0, self._deadline - time.time())
+        self.progress.set(remaining / self._total)
+        if remaining <= 0:
+            self._finish(False)
+            return
+        self.after(100, self._tick)
+
+    def _finish(self, approved: bool):
+        if self._resolved:
+            return
+        self._resolved = True
+        try:
+            self.on_response(approved)
+        finally:
+            try:
+                self.destroy()
+            except Exception:
+                pass
+
+
 class AppGUI(ctk.CTk):
     def __init__(self, config: dict, event_queue: "queue.Queue", executor: CommandExecutor, listener,
-                 on_quit_app, on_toggle_mute, on_manual_command, on_capture_toggle):
+                 on_quit_app, on_toggle_mute, on_manual_command, on_capture_toggle,
+                 on_confirm_response=None):
         super().__init__()
         self.config = config
         self.event_queue = event_queue
@@ -134,6 +191,8 @@ class AppGUI(ctk.CTk):
         self.on_toggle_mute = on_toggle_mute
         self.on_manual_command = on_manual_command
         self.on_capture_toggle = on_capture_toggle
+        self.on_confirm_response = on_confirm_response or (lambda approved: None)
+        self._confirm_dialog: ConfirmDialog | None = None
 
         self.title(f"{APP_NAME} v2.0")
         self.geometry("1040x740")
@@ -876,9 +935,17 @@ class AppGUI(ctk.CTk):
             self.on_manual_command(heard, cmd=cmd, from_listener=True)
         elif kind == "confirm":
             heard, cmd, match = event[1], event[2], event[3]
-            self.add_log(heard, f"AMBIGUOUS {cmd.get('label')} ({match.score:.2f}) — say 'yes' or 'no'", category="command")
-            messagebox.showwarning("Confirm voice command",
-                                   f"Did you say '{cmd.get('label')}'?\nSay 'yes' or 'no' within 6 seconds.", parent=self)
+            self.add_log(heard, f"CONFIRM {cmd.get('label')} ({match.score:.2f}) — say 'yes' or 'no'", category="command")
+            try:
+                if self._confirm_dialog is not None:
+                    self._confirm_dialog.destroy()
+            except Exception:
+                pass
+            def _respond(approved):
+                self._confirm_dialog = None
+                self.on_confirm_response(approved)
+            self._confirm_dialog = ConfirmDialog(self, cmd.get("label", cmd.get("action", "")),
+                                                 match.score, 6, _respond)
         elif kind == "capture":
             text, is_partial, alts = event[1], event[2], event[3]
             if is_partial:
