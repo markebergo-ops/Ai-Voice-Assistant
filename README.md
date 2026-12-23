@@ -1,6 +1,19 @@
-# Voice PC Assistant (Windows Tray Voice Commands)
+# Voice PC Assistant (Windows Tray Voice Commands) — v1.0.0
 
 A lightweight Windows desktop app that runs in the background (system tray), listens for voice commands, and executes PC actions like shutdown/restart/lock/sleep/volume mute.
+
+## Download & install (easiest)
+
+Download `VoicePCAssistant-Setup-v1.0.0.exe` from the [Releases](../../releases) page and run it. It installs everything automatically:
+- the app (`%LOCALAPPDATA%\VoicePCAssistant\VoicePCAssistant.exe`)
+- the offline Vosk speech model
+- Desktop and Start Menu shortcuts
+- automatic background startup when you sign in (HKCU Run)
+- starts minimized to the system tray immediately after install
+
+No administrator rights or Python installation required on the target PC. Re-running the setup preserves your wake word, custom commands, and settings.
+
+For unattended installs: `VoicePCAssistant-Setup-v1.0.0.exe --silent`
 
 ## Features
 
@@ -31,6 +44,8 @@ voice-pc-assistant/
   requirements.txt  # Python dependencies
   setup.ps1         # Creates .venv, installs deps, downloads Vosk model, runs app
   build_exe.ps1     # Builds a PyInstaller .exe (--noconsole --onefile)
+  installer.py      # Setup installer GUI (installs app + model + shortcuts + autostart)
+  build_installer.ps1 # Builds the standalone setup EXE for GitHub Releases
   app.log           # Runtime log (created at runtime)
   models/           # Vosk model folder (downloaded by setup.ps1)
 ```

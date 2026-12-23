@@ -8,7 +8,11 @@ __pycache__/
 # Virtual env / build
 .venv/
 build/
+build_installer/
 dist/
+setup/
+*.spec
+build_installer.log
 
 # Local runtime
 app.log
