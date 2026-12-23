@@ -1,0 +1,47 @@
+{
+  "wake_word": "it's me",
+  "wake_word_enabled": true,
+  "engine": "vosk",
+  "microphone_device": null,
+  "start_minimized": true,
+  "run_on_startup": true,
+  "hotkey": "ctrl+shift+m",
+  "vosk_model_path": "models/vosk-model-small-en-us-0.15",
+  "commands": [
+    {
+      "phrases": ["shutdown my pc", "shut down computer", "shutdown computer", "shut down my pc"],
+      "action": "shutdown",
+      "label": "Shutdown PC"
+    },
+    {
+      "phrases": ["restart my pc", "restart computer", "reboot my pc", "reboot computer"],
+      "action": "restart",
+      "label": "Restart PC"
+    },
+    {
+      "phrases": ["abort shutdown", "cancel shutdown", "stop shutdown"],
+      "action": "abort_shutdown",
+      "label": "Abort Shutdown"
+    },
+    {
+      "phrases": ["sleep my pc", "sleep computer", "put pc to sleep"],
+      "action": "sleep",
+      "label": "Sleep PC"
+    },
+    {
+      "phrases": ["lock my pc", "lock computer", "lock the pc"],
+      "action": "lock",
+      "label": "Lock PC"
+    },
+    {
+      "phrases": ["mute volume", "mute sound", "mute audio"],
+      "action": "mute_volume",
+      "label": "Mute Volume"
+    },
+    {
+      "phrases": ["unmute volume", "unmute sound", "unmute audio"],
+      "action": "unmute_volume",
+      "label": "Unmute Volume"
+    }
+  ]
+}

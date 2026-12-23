@@ -1,0 +1,24 @@
+﻿# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.spec.bak
+
+# Virtual env / build
+.venv/
+build/
+dist/
+
+# Local runtime
+app.log
+*.log
+.app.lock
+
+# Vosk model (large, downloadable via setup.ps1)
+/models/
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
