@@ -2,7 +2,7 @@
 # Run: .\build_installer.ps1
 
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "2.0.0",
     [string]$Icon = "assets\app.ico"
 )
 
@@ -39,6 +39,7 @@ $ErrorActionPreference = "Continue"
     --specpath $AppDir `
     --add-data "dist\VoicePCAssistant.exe;app" `
     --add-data "config.json;." `
+    --add-data "config.py;." `
     --add-data "models;models" `
     @iconArgs `
     installer.py

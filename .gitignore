@@ -17,6 +17,7 @@ build_installer.log
 # Local runtime
 app.log
 *.log
+*.bak
 .app.lock
 
 # Vosk model (large, downloadable via setup.ps1)

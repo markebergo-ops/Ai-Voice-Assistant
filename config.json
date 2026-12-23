@@ -1,6 +1,14 @@
 {
+  "version": 2,
   "wake_word": "it's me",
+  "wake_word_aliases": [],
   "wake_word_enabled": true,
+  "grammar_enabled": true,
+  "grammar_min_conf": 25.0,
+  "partial_wake_word": true,
+  "max_alternatives": 3,
+  "awake_window_seconds": 5.0,
+  "cooldown_seconds": 3.0,
   "engine": "vosk",
   "microphone_device": null,
   "start_minimized": true,
@@ -9,39 +17,118 @@
   "vosk_model_path": "models/vosk-model-small-en-us-0.15",
   "commands": [
     {
-      "phrases": ["shutdown my pc", "shut down computer", "shutdown computer", "shut down my pc"],
+      "label": "Shutdown PC",
       "action": "shutdown",
-      "label": "Shutdown PC"
+      "phrases": [
+        "shutdown my pc",
+        "shut down computer",
+        "shutdown computer",
+        "shut down my pc"
+      ],
+      "enabled": true,
+      "safety": "destructive",
+      "params": {},
+      "min_confidence": 0.0,
+      "created_at": "2026-12-23T03:14:57+00:00"
     },
     {
-      "phrases": ["restart my pc", "restart computer", "reboot my pc", "reboot computer"],
+      "label": "Restart PC",
       "action": "restart",
-      "label": "Restart PC"
+      "phrases": [
+        "restart my pc",
+        "restart computer",
+        "reboot my pc",
+        "reboot computer"
+      ],
+      "enabled": true,
+      "safety": "destructive",
+      "params": {},
+      "min_confidence": 0.0,
+      "created_at": "2026-12-23T03:14:57+00:00"
     },
     {
-      "phrases": ["abort shutdown", "cancel shutdown", "stop shutdown"],
+      "label": "Log Off",
+      "action": "logoff",
+      "phrases": [
+        "log off my pc",
+        "log off computer",
+        "sign out"
+      ],
+      "enabled": true,
+      "safety": "destructive",
+      "params": {},
+      "min_confidence": 0.0,
+      "created_at": "2026-12-23T03:14:57+00:00"
+    },
+    {
+      "label": "Abort Shutdown",
       "action": "abort_shutdown",
-      "label": "Abort Shutdown"
+      "phrases": [
+        "abort shutdown",
+        "cancel shutdown",
+        "stop shutdown"
+      ],
+      "enabled": true,
+      "safety": "none",
+      "params": {},
+      "min_confidence": 0.0,
+      "created_at": "2026-12-23T03:14:57+00:00"
     },
     {
-      "phrases": ["sleep my pc", "sleep computer", "put pc to sleep"],
+      "label": "Sleep PC",
       "action": "sleep",
-      "label": "Sleep PC"
+      "phrases": [
+        "sleep my pc",
+        "sleep computer",
+        "put pc to sleep"
+      ],
+      "enabled": true,
+      "safety": "none",
+      "params": {},
+      "min_confidence": 0.0,
+      "created_at": "2026-12-23T03:14:57+00:00"
     },
     {
-      "phrases": ["lock my pc", "lock computer", "lock the pc"],
+      "label": "Lock PC",
       "action": "lock",
-      "label": "Lock PC"
+      "phrases": [
+        "lock my pc",
+        "lock computer",
+        "lock the pc"
+      ],
+      "enabled": true,
+      "safety": "none",
+      "params": {},
+      "min_confidence": 0.0,
+      "created_at": "2026-12-23T03:14:57+00:00"
     },
     {
-      "phrases": ["mute volume", "mute sound", "mute audio"],
+      "label": "Mute Volume",
       "action": "mute_volume",
-      "label": "Mute Volume"
+      "phrases": [
+        "mute volume",
+        "mute sound",
+        "mute audio"
+      ],
+      "enabled": true,
+      "safety": "none",
+      "params": {},
+      "min_confidence": 0.0,
+      "created_at": "2026-12-23T03:14:57+00:00"
     },
     {
-      "phrases": ["unmute volume", "unmute sound", "unmute audio"],
+      "label": "Unmute Volume",
       "action": "unmute_volume",
-      "label": "Unmute Volume"
+      "phrases": [
+        "unmute volume",
+        "unmute sound",
+        "unmute audio"
+      ],
+      "enabled": true,
+      "safety": "none",
+      "params": {},
+      "min_confidence": 0.0,
+      "created_at": "2026-12-23T03:14:57+00:00"
     }
   ]
 }

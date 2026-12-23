@@ -46,6 +46,7 @@ class TrayController:
         self.get_muted = get_muted
         self._icon = None
         self._thread: Optional[threading.Thread] = None
+        self._last_state = None
 
     def _build_menu(self):
         import pystray
@@ -91,14 +92,16 @@ class TrayController:
     def update_icon(self, muted: bool = False, listening: bool = True):
         if not self._icon:
             return
+        state = (muted, listening)
+        if state == self._last_state:
+            return
+        self._last_state = state
         try:
             color = "#e74c3c" if muted else ("#2ecc71" if listening else "#f1c40f")
             self._icon.icon = create_tray_image(color=color)
-            # Refresh menu label
             self._icon.menu = self._build_menu()
             self._icon.update_menu()
         except Exception:
-            # not critical
             pass
 
     def stop(self):

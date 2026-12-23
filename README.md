@@ -1,19 +1,30 @@
-# Voice PC Assistant (Windows Tray Voice Commands) — v1.0.0
+# Voice PC Assistant (Windows Tray Voice Commands) — v2.0
 
-A lightweight Windows desktop app that runs in the background (system tray), listens for voice commands, and executes PC actions like shutdown/restart/lock/sleep/volume mute.
+A lightweight Windows desktop app that runs in the background (system tray), listens for voice commands, and executes PC actions like shutdown/restart/lock/sleep/volume mute — with offline grammar-boosted Vosk recognition and a guided Command Creating Workshop.
 
 ## Download & install (easiest)
 
-Download `VoicePCAssistant-Setup-v1.0.0.exe` from the [Releases](../../releases) page and run it. It installs everything automatically:
+Download `VoicePCAssistant-Setup-v2.0.0.exe` from the [Releases](../../releases) page and run it. It installs everything automatically:
 - the app (`%LOCALAPPDATA%\VoicePCAssistant\VoicePCAssistant.exe`)
 - the offline Vosk speech model
 - Desktop and Start Menu shortcuts
 - automatic background startup when you sign in (HKCU Run)
 - starts minimized to the system tray immediately after install
 
-No administrator rights or Python installation required on the target PC. Re-running the setup preserves your wake word, custom commands, and settings.
+No administrator rights or Python installation required. Re-running setup migrates/preserves your wake word, custom commands, and settings, with automatic backup and rollback on failure. Setup writes `setup.log` next to the app.
 
-For unattended installs: `VoicePCAssistant-Setup-v1.0.0.exe --silent`
+For unattended installs: `VoicePCAssistant-Setup-v2.0.0.exe --silent`
+
+## What's new in v2.0
+
+- **Vosk Grammar Mode (on by default)**: recognizer vocabulary is dynamically restricted to your wake word and configured phrases. Massive accuracy improvement on the small offline model — no extra downloads or CPU cost. Can be turned off in Settings for free-form dictation.
+- **Confidence gate + multiple alternatives**: low-confidence grammar guesses (background chatter, noise) are rejected; Vosk's top alternatives are also checked by the matcher.
+- **Partial-result wake word**: reacts to the wake word as you say it, without waiting for a full pause.
+- **Configurable wake word aliases, command window, cooldown, grammar threshold** in Settings.
+- **Command Creating Workshop** tab: record phrases with live transcript and clickable alternative interpretations, pick from a 17-action catalog, dry-run recognition test, execute-test, save, import/export command packs, and edit/delete commands.
+- **New actions**: `open_app`, `open_url`, `run_cmd`, `hotkey`, `media`, `set_volume`, `delay`, `sequence`, `toggle_mute`, `logoff`, plus legacy `cmd:<command>` support.
+- **Cancellable countdown**: no dead timer; cancel stays valid until the OS shutdown command actually runs. Ambiguous destructive matches ask for spoken `"yes"`/`"no"` confirmation.
+- **Log filters + search** (`All / Heard / Commands / System / Errors`), live mic input level bar, atomic config saves with backup, config reload, and "Restrict vocabulary" / "Early wake word" toggles.
 
 ## Features
 
@@ -21,44 +32,39 @@ For unattended installs: `VoicePCAssistant-Setup-v1.0.0.exe --silent`
 - **Voice listening** in a dedicated background thread (GUI never blocks).
 - **Wake word** (default: `it's me`) with two modes:
   - One-shot: `"it's me, shutdown my pc"`
-  - Two-step: say `"it's me"` → hear a chime / see status `Listening for command...` → say the command within 5 seconds
+  - Two-step: say `"it's me"` → hear a chime / see status `Listening for command...` → say the command within the configurable window (5s default)
 - **Wake word can be disabled** for continuous command listening.
 - **Safety for destructive actions** (`shutdown`, `restart`, `log off`): 10-second abortable countdown popup + Cancel button. You can also say `"cancel shutdown"` / `"abort shutdown"`.
-- **Cooldown** (3 seconds) after command execution to avoid repeated triggers from echo.
+- **Cooldown** (3 seconds default) after command execution to avoid repeated triggers from echo.
 - **Mic mute/pause toggle** in GUI and tray menu, plus optional global hotkey (`Ctrl+Shift+M` by default).
-- **Command manager**: add/edit/delete phrase → action mappings (saved to `config.json`).
-- **Settings**: mic selection, engine selection (Vosk offline / Google online), wake word, startup/tray options.
-- **Robustness**: handles mic errors/reconnects with auto-retry, logs to `app.log` (rotating), and uses a single-instance lock.
+- **Command manager**: search, enable/disable, test, edit, delete phrase → action mappings (saved to `config.json` atomically).
+- **Settings**: mic selection, engine selection (Vosk offline / Google online), grammar options, wake word + aliases, timing, startup/tray options.
+- **Robustness**: handles mic errors/reconnects with auto-retry, logs to rotating `app.log`, and uses a single-instance lock.
 - **2K/high-DPI friendly**: CustomTkinter scaling enabled.
 
 ## Project structure
 
 ```
 voice-pc-assistant/
-  main.py           # App entry point, single-instance lock, wiring
-  gui.py            # CustomTkinter GUI, settings, logs, command manager
-  listener.py       # Background mic listener + wake-word/command parsing
-  commands.py       # Action execution + countdown/cancel logic
-  tray.py           # pystray system tray icon/menu
-  config.json       # User config (wake word, commands, settings)
-  requirements.txt  # Python dependencies
-  setup.ps1         # Creates .venv, installs deps, downloads Vosk model, runs app
-  build_exe.ps1     # Builds a PyInstaller .exe (--noconsole --onefile)
-  installer.py      # Setup installer GUI (installs app + model + shortcuts + autostart)
+  main.py             # App entry point, single-instance lock, wiring
+  gui.py              # CustomTkinter GUI (Dashboard, Workshop, Commands, Settings)
+  listener.py         # Background mic listener, grammar modes, wake word/command parsing
+  commands.py         # Action catalog, execution, confidence matching, countdown/cancel
+  grammar.py          # Dynamic Vosk grammar generation
+  config.py           # v1->v2 config migration, validation, atomic save
+  tray.py             # pystray system tray icon/menu
+  config.json         # User config (v2 schema)
+  requirements.txt    # Python dependencies
+  setup.ps1           # Creates .venv, installs deps, downloads Vosk model, runs app
+  build_exe.ps1       # Builds the PyInstaller app .exe (--noconsole --onefile)
+  installer.py        # Setup installer GUI (installs app + model + shortcuts + autostart)
   build_installer.ps1 # Builds the standalone setup EXE for GitHub Releases
-  app.log           # Runtime log (created at runtime)
-  models/           # Vosk model folder (downloaded by setup.ps1)
+  tests/test_v2.py    # Unit tests for config, grammar, wake word, matcher
+  app.log             # Runtime log (created at runtime)
+  models/             # Vosk model folder (downloaded by setup.ps1)
 ```
 
-## Requirements
-
-- Windows 10/11
-- Python 3.11+ (recommended)
-- A working microphone
-
-## Quick start (recommended)
-
-Open PowerShell in the project folder and run:
+## Developer quick start
 
 ```powershell
 # If script execution is blocked, run this once in the same PowerShell session:
@@ -67,83 +73,51 @@ Open PowerShell in the project folder and run:
 .\setup.ps1
 ```
 
-What `setup.ps1` does:
-1. Creates `.venv` (uses `py -3.11` if available)
-2. Installs dependencies from `requirements.txt`
-3. Downloads the small Vosk English model to `models/vosk-model-small-en-us-0.15` (if missing)
-4. Launches the app (`pythonw.exe main.py`)
-
-## Manual run
+Manual run:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 python main.py
 ```
 
-For offline recognition, also download and extract the Vosk model so this path exists:
+For offline recognition, download and extract the Vosk model so this path exists:
+`models/vosk-model-small-en-us-0.15/` — https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
 
-```
-models/vosk-model-small-en-us-0.15/
+## Build the setup EXE
+
+```powershell
+.\build_exe.ps1 -Icon "assets\app.ico"
+.\build_installer.ps1 -Version "2.0.0" -Icon "assets\app.ico"
 ```
 
-Model download: https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+Output: `setup\VoicePCAssistant-Setup-v2.0.0.exe`
 
 ## Default voice commands
 
 - `shutdown my pc` / `shut down computer` → shutdown (10s abortable countdown)
 - `restart my pc` / `restart computer` → restart (10s abortable countdown)
+- `log off my pc` / `sign out` → log off (10s abortable countdown)
 - `abort shutdown` / `cancel shutdown` → cancels pending/system shutdown
 - `sleep my pc` → sleep
 - `lock my pc` → lock workstation
-- `mute volume` / `unmute volume` → toggles master mute via `pycaw`
+- `mute volume` / `unmute volume` → master mute via `pycaw`
 
-You can add custom commands in the **Commands** tab. 
-- Built-in actions: `shutdown`, `restart`, `abort_shutdown`, `sleep`, `lock`, `mute_volume`, `unmute_volume`, `toggle_mute`
-- Custom shell action: use `cmd:<your command>` (runs via Windows shell)
+Create custom phrases and actions in the **Workshop** tab (record by voice or type), or import/export a command pack as JSON.
 
-## Build a standalone .exe
+## Configuration (`config.json`)
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-.\build_exe.ps1
-```
-
-Attach a custom icon:
-
-```powershell
-.\build_exe.ps1 -Icon "assets\app.ico"
-```
-
-Notes:
-- The build uses PyInstaller with `--noconsole --onefile`.
-- `config.json` is copied next to the exe. Keep it alongside the exe to edit settings easily.
-- For offline Vosk mode, keep the `models/` folder next to the exe (the build script copies it if present).
-- Runtime logs are written to `app.log` next to the app.
-
-## Configuration
-
-`config.json` is created/used in the app folder. Key settings:
-
-- `wake_word`: phrase to activate (default `"it's me"`)
-- `wake_word_enabled`: `true`/`false` (false = continuous listening)
+- `version`: 2 (v1 configs are auto-migrated on load/install)
+- `wake_word`, `wake_word_aliases`, `wake_word_enabled`
+- `grammar_enabled`, `grammar_min_conf`, `partial_wake_word`, `max_alternatives`
+- `awake_window_seconds`, `cooldown_seconds`
 - `engine`: `"vosk"` (offline) or `"google"` (online)
 - `microphone_device`: selected input device (`null` = default)
-- `start_minimized`: start hidden in tray
-- `run_on_startup`: adds/removes HKCU Run registry entry
-- `hotkey`: global mute/pause hotkey (default `ctrl+shift+m`)
-- `commands`: phrase-to-action mappings
-
-## Notes / Troubleshooting
-
-- **No microphone / device errors**: the listener logs the error and retries automatically. Check `app.log`.
-- **Vosk model missing**: run `setup.ps1` or switch engine to `google` in Settings.
-- **Google engine**: requires internet and uses `SpeechRecognition`'s Google Web Speech API.
-- **Global hotkey**: uses the `keyboard` package; on some systems global hooks may require elevated permissions. The app still works without it.
-- **Sleep command**: uses `rundll32.exe powrprof.dll,SetSuspendState 0,1,0`. On systems with hibernation enabled, behavior may depend on power settings.
-- **Single instance**: a named Windows mutex prevents duplicate listeners.
+- `start_minimized`, `run_on_startup`, `hotkey`
+- `vosk_model_path`, `commands`
 
 ## Safety
 
-Destructive actions (shutdown/restart/logoff) use an in-app 10-second countdown with a Cancel button and also support the `cancel shutdown` voice command. This is designed to prevent accidental triggers.
+Destructive actions (shutdown/restart/logoff) use an in-app 10-second countdown with a Cancel button and support the `cancel shutdown` voice command. Ambiguous destructive matches additionally require spoken confirmation (`yes`/`no`).

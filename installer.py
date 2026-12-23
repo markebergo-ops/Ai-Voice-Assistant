@@ -15,9 +15,20 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 APP_NAME = "VoicePCAssistant"
 REG_RUN_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
+LOG_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), APP_NAME, "setup.log")
+
+
+def setup_log(msg: str):
+    try:
+        os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
+        from datetime import datetime
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
+    except Exception:
+        pass
 
 
 def payload_root() -> str:
@@ -71,6 +82,7 @@ def install_app(q: "queue.Queue", install_dir: str, launch_after: bool):
     models_dst = os.path.join(install_dir, "models")
 
     try:
+        setup_log(f"Starting setup v{VERSION}")
         q.put(("status", "Preparing..."))
         if not os.path.isfile(bundled_exe):
             raise FileNotFoundError(f"Bundled app not found: {bundled_exe}")
@@ -81,70 +93,120 @@ def install_app(q: "queue.Queue", install_dir: str, launch_after: bool):
         q.put(("status", "Creating install folder..."))
         os.makedirs(install_dir, exist_ok=True)
 
-        q.put(("status", "Copying application..."))
-        shutil.copy2(bundled_exe, exe_dst)
-        q.put(("log", f"Installed app: {exe_dst}"))
+        # Backup existing app/config so a failed install can be rolled back
+        backup_dir = os.path.join(install_dir, ".setup-backup")
+        if os.path.isfile(exe_dst) or os.path.isfile(config_dst):
+            try:
+                if os.path.isdir(backup_dir):
+                    shutil.rmtree(backup_dir, ignore_errors=True)
+                os.makedirs(backup_dir, exist_ok=True)
+                if os.path.isfile(exe_dst):
+                    shutil.copy2(exe_dst, os.path.join(backup_dir, f"{APP_NAME}.exe"))
+                if os.path.isfile(config_dst):
+                    shutil.copy2(config_dst, os.path.join(backup_dir, "config.json"))
+            except Exception:
+                pass
 
-        q.put(("status", "Configuring settings..."))
-        if os.path.isfile(config_dst):
-            # Preserve user's custom commands/wake word on reinstall
-            with open(config_dst, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-        else:
+        try:
+            q.put(("status", "Copying application..."))
+            shutil.copy2(bundled_exe, exe_dst)
+            q.put(("log", f"Installed app: {exe_dst}"))
+
+            q.put(("status", "Configuring settings..."))
+            # Load defaults from bundled v2 config; migrate existing user config if present
+            try:
+                from config import migrate_config
+            except Exception:
+                migrate_config = None
             with open(bundled_config, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-        cfg["start_minimized"] = True
-        cfg["run_on_startup"] = True
-        with open(config_dst, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-            f.write("\n")
-        q.put(("log", "Background startup enabled (start minimized to tray)"))
-
-        q.put(("status", "Installing offline speech model..."))
-        if os.path.isdir(bundled_models):
-            # Only copy if missing or older to keep reinstall fast
-            if os.path.isdir(models_dst):
-                for src_root, dirs, files in os.walk(bundled_models):
-                    rel = os.path.relpath(src_root, bundled_models)
-                    dst_root = os.path.join(models_dst, rel) if rel != "." else models_dst
-                    os.makedirs(dst_root, exist_ok=True)
-                    for fn in files:
-                        src_f = os.path.join(src_root, fn)
-                        dst_f = os.path.join(dst_root, fn)
-                        if not os.path.exists(dst_f) or os.path.getsize(dst_f) != os.path.getsize(src_f):
-                            shutil.copy2(src_f, dst_f)
+                defaults = json.load(f)
+            if os.path.isfile(config_dst):
+                try:
+                    with open(config_dst, "r", encoding="utf-8") as f:
+                        existing = json.load(f)
+                    if migrate_config:
+                        cfg = migrate_config(existing)
+                    else:
+                        cfg = dict(defaults)
+                        for k, v in existing.items():
+                            if k in defaults or k == "commands":
+                                cfg[k] = v
+                    q.put(("log", "Preserved your wake word, commands, and settings"))
+                except Exception:
+                    cfg = defaults
+                    q.put(("log", "Existing config could not be read; using defaults"))
             else:
-                shutil.copytree(bundled_models, models_dst)
-            q.put(("log", "Offline Vosk model installed"))
-        else:
-            q.put(("log", "WARNING: bundled model not found; switch engine to Google in Settings or run setup.ps1"))
+                cfg = defaults
+            cfg["start_minimized"] = True
+            cfg["run_on_startup"] = True
+            with open(config_dst, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2)
+                f.write("\n")
+            q.put(("log", "Background startup enabled (start minimized to tray)"))
 
-        q.put(("status", "Creating shortcuts..."))
-        desktop = os.path.join(os.path.expanduser("~"), "Desktop")
-        if not os.path.isdir(desktop):
-            desktop = os.path.join(os.environ.get("PUBLIC", "C:\\Users\\Public"), "Desktop")
-        create_shortcut(os.path.join(desktop, f"{APP_NAME}.lnk"), exe_dst, install_dir, "Voice PC Assistant")
-        q.put(("log", f"Desktop shortcut: {os.path.join(desktop, f'{APP_NAME}.lnk')}"))
+            q.put(("status", "Installing offline speech model..."))
+            if os.path.isdir(bundled_models):
+                # Only copy if missing or older to keep reinstall fast
+                if os.path.isdir(models_dst):
+                    for src_root, dirs, files in os.walk(bundled_models):
+                        rel = os.path.relpath(src_root, bundled_models)
+                        dst_root = os.path.join(models_dst, rel) if rel != "." else models_dst
+                        os.makedirs(dst_root, exist_ok=True)
+                        for fn in files:
+                            src_f = os.path.join(src_root, fn)
+                            dst_f = os.path.join(dst_root, fn)
+                            if not os.path.exists(dst_f) or os.path.getsize(dst_f) != os.path.getsize(src_f):
+                                shutil.copy2(src_f, dst_f)
+                else:
+                    shutil.copytree(bundled_models, models_dst)
+                q.put(("log", "Offline Vosk model installed"))
+            else:
+                q.put(("log", "WARNING: bundled model not found; switch engine to Google in Settings or run setup.ps1"))
 
-        start_menu = os.environ.get("APPDATA")
-        if start_menu:
-            sm_dir = os.path.join(start_menu, "Microsoft", "Windows", "Start Menu", "Programs")
-            if os.path.isdir(sm_dir):
-                create_shortcut(os.path.join(sm_dir, f"{APP_NAME}.lnk"), exe_dst, install_dir, "Voice PC Assistant")
+            q.put(("status", "Creating shortcuts..."))
+            desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+            if not os.path.isdir(desktop):
+                desktop = os.path.join(os.environ.get("PUBLIC", "C:\\Users\\Public"), "Desktop")
+            create_shortcut(os.path.join(desktop, f"{APP_NAME}.lnk"), exe_dst, install_dir, "Voice PC Assistant")
+            q.put(("log", f"Desktop shortcut: {os.path.join(desktop, f'{APP_NAME}.lnk')}"))
 
-        q.put(("status", "Enabling autostart..."))
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_RUN_PATH, 0, winreg.KEY_SET_VALUE) as key:
-            winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, f'"{exe_dst}"')
-        q.put(("log", "Autostart on Windows login enabled (HKCU Run)"))
+            start_menu = os.environ.get("APPDATA")
+            if start_menu:
+                sm_dir = os.path.join(start_menu, "Microsoft", "Windows", "Start Menu", "Programs")
+                if os.path.isdir(sm_dir):
+                    create_shortcut(os.path.join(sm_dir, f"{APP_NAME}.lnk"), exe_dst, install_dir, "Voice PC Assistant")
 
-        if launch_after:
-            q.put(("status", "Launching app..."))
-            subprocess.Popen([exe_dst], cwd=install_dir, close_fds=True)
-            q.put(("log", "App launched in background (system tray)"))
+            q.put(("status", "Enabling autostart..."))
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_RUN_PATH, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, f'"{exe_dst}"')
+            q.put(("log", "Autostart on Windows login enabled (HKCU Run)"))
 
-        q.put(("done", "Installation complete!"))
+            if launch_after:
+                q.put(("status", "Launching app..."))
+                subprocess.Popen([exe_dst], cwd=install_dir, close_fds=True)
+                q.put(("log", "App launched in background (system tray)"))
+
+            if os.path.isdir(backup_dir):
+                shutil.rmtree(backup_dir, ignore_errors=True)
+            setup_log(f"Setup v{VERSION} completed successfully")
+            q.put(("done", "Installation complete!"))
+        except Exception:
+            # Roll back app and config to their pre-install state
+            try:
+                if os.path.isfile(os.path.join(backup_dir, f"{APP_NAME}.exe")):
+                    shutil.copy2(os.path.join(backup_dir, f"{APP_NAME}.exe"), exe_dst)
+                elif os.path.isfile(exe_dst):
+                    os.remove(exe_dst)
+                if os.path.isfile(os.path.join(backup_dir, "config.json")):
+                    shutil.copy2(os.path.join(backup_dir, "config.json"), config_dst)
+                elif os.path.isfile(config_dst):
+                    os.remove(config_dst)
+            except Exception:
+                pass
+            raise
     except Exception as e:
+        setup_log(f"Setup v{VERSION} FAILED: {e}")
         q.put(("error", str(e)))
 
 

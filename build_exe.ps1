@@ -54,11 +54,22 @@ $args = @(
     "--onefile",
     "--name", "VoicePCAssistant",
     "--clean",
+    "--collect-all", "vosk",
+    "--collect-all", "sounddevice",
+    "--hidden-import", "sounddevice",
+    "--hidden-import", "vosk",
+    "--hidden-import", "keyboard",
+    "--hidden-import", "comtypes",
+    "--hidden-import", "pycaw",
     "--add-data", "config.json;."
 ) + $iconArgs + @("main.py")
 
 Write-Host "`nRunning PyInstaller..." -ForegroundColor Yellow
+# PyInstaller can write deprecation warnings to stderr; don't treat native stderr as terminating
+$oldEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 & $PythonExe @args
+$ErrorActionPreference = $oldEap
 
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller build failed with exit code $LASTEXITCODE"
