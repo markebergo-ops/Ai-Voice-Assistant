@@ -1,10 +1,10 @@
-# Voice PC Assistant (Windows Tray Voice Commands) — v2.0
+# Voice PC Assistant (Windows Tray Voice Commands) — v3.0
 
 A lightweight Windows desktop app that runs in the background (system tray), listens for voice commands, and executes PC actions like shutdown/restart/lock/sleep/volume mute — with offline grammar-boosted Vosk recognition and a guided Command Creating Workshop.
 
 ## Download & install (easiest)
 
-Download `VoicePCAssistant-Setup-v2.0.0.exe` from the [Releases](../../releases) page and run it. It installs everything automatically:
+Download `VoicePCAssistant-Setup-v3.0.0.exe` from the [Releases](../../releases) page and run it. It installs everything automatically:
 - the app (`%LOCALAPPDATA%\VoicePCAssistant\VoicePCAssistant.exe`)
 - the offline Vosk speech model
 - Desktop and Start Menu shortcuts
@@ -13,7 +13,14 @@ Download `VoicePCAssistant-Setup-v2.0.0.exe` from the [Releases](../../releases)
 
 No administrator rights or Python installation required. Re-running setup migrates/preserves your wake word, custom commands, and settings, with automatic backup and rollback on failure. Setup writes `setup.log` next to the app.
 
-For unattended installs: `VoicePCAssistant-Setup-v2.0.0.exe --silent`
+For unattended installs: `VoicePCAssistant-Setup-v3.0.0.exe --silent`
+
+## What's new in v3.0
+
+- **Rock-solid safety & reliability**: fixed countdown popup and non-blocking spoken confirmation, enforced `confirm` safety tier, abort-safe cancel paths, automatic microphone hot-unplug fallback/restore, complete installer rollback and `--uninstall` / `--keep-config` support.
+- **Better offline voice understanding**: adaptive Vosk grammar confidence gate (scales by phrase length/mode), RMS noise gate, expanded phonetic wake-word variants, in-place grammar hot-reload (Workshop edits take effect on the next utterance without restarting the mic), and a phrase-bank verification runner (`python -m tests.phrase_bank.run`).
+- **Workshop v2**: multi-take learning with confidence/similarity chips and accept/reject, phrase conflict detection and "Replay All" collision test, macro/variable authoring (`{date}`, `{time}`, `{user}`, `{desktop}`, `{documents}`, `{home}`, `%clipboard%`) with step-by-step dry-run preview, versioned command packs with import preview, and command priority reordering.
+- **Quality-of-life**: first-run setup wizard, toast notifications for hidden-tray errors and executed commands, tray tooltip with live status + wake word, 3-second microphone calibration dialog ("Test Mic"), bulk enable/disable, copy log, and CI tests.
 
 ## What's new in v2.0
 
@@ -90,10 +97,10 @@ For offline recognition, download and extract the Vosk model so this path exists
 
 ```powershell
 .\build_exe.ps1 -Icon "assets\app.ico"
-.\build_installer.ps1 -Version "2.0.0" -Icon "assets\app.ico"
+.\build_installer.ps1 -Version "3.0.0" -Icon "assets\app.ico"
 ```
 
-Output: `setup\VoicePCAssistant-Setup-v2.0.0.exe`
+Output: `setup\VoicePCAssistant-Setup-v3.0.0.exe`
 
 ## Default voice commands
 

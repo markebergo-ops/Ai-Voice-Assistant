@@ -15,7 +15,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 APP_NAME = "VoicePCAssistant"
 REG_RUN_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 LOG_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), APP_NAME, "setup.log")

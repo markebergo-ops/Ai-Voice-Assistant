@@ -2,7 +2,7 @@
 # Run: .\build_installer.ps1
 
 param(
-    [string]$Version = "2.0.0",
+    [string]$Version = "3.0.0",
     [string]$Icon = "assets\app.ico"
 )
 
