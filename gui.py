@@ -283,9 +283,10 @@ class AppGUI(ctk.CTk):
         filt.grid_columnconfigure(1, weight=1)
         self.last_heard_label = ctk.CTkLabel(filt, text="Last heard: (none)", text_color="#aaaaaa")
         self.last_heard_label.grid(row=0, column=2, padx=8)
-        ctk.CTkButton(filt, text="Clear", width=80, fg_color="#555555", command=self._clear_log).grid(row=0, column=3, padx=6)
+        ctk.CTkButton(filt, text="Copy Log", width=85, fg_color="#555555", command=self._copy_log).grid(row=0, column=3, padx=6)
+        ctk.CTkButton(filt, text="Clear", width=70, fg_color="#555555", command=self._clear_log).grid(row=0, column=4, padx=6)
         ctk.CTkButton(filt, text="Cancel Action", width=130, fg_color="#c0392b", hover_color="#a93226",
-                      command=self._cancel_pending).grid(row=0, column=4, padx=(6, 0))
+                      command=self._cancel_pending).grid(row=0, column=5, padx=(6, 0))
 
         self.log_box = ctk.CTkTextbox(tab, wrap="word", font=ctk.CTkFont(family="Consolas", size=12))
         self.log_box.grid(row=3, column=0, padx=12, pady=(0, 12), sticky="nsew")
@@ -545,21 +546,37 @@ class AppGUI(ctk.CTk):
             incoming = data.get("commands", []) if isinstance(data, dict) else data
             if not isinstance(incoming, list):
                 raise ValueError("Invalid pack format")
+            schema = data.get("schema_version", 1) if isinstance(data, dict) else 1
+            if int(schema) > 3:
+                raise ValueError(f"Pack schema v{schema} is newer than this app (v3)")
             from config import _sanitize_command
             existing_phrases = {p for c in self.config["commands"] for p in c.get("phrases", [])}
-            added = 0
+            existing_labels = {c.get("label") for c in self.config["commands"]}
+            to_add, skipped = [], []
             for c in incoming:
                 if not isinstance(c, dict):
                     continue
                 sc = _sanitize_command(c)
-                if any(p in existing_phrases for p in sc["phrases"]):
+                if any(p in existing_phrases for p in sc["phrases"]) or sc["label"] in existing_labels:
+                    skipped.append(sc["label"])
                     continue
-                self.config["commands"].append(sc)
+                to_add.append(sc)
                 existing_phrases.update(sc["phrases"])
-                added += 1
+            if not to_add:
+                messagebox.showinfo("Import pack", f"Nothing new to import (skipped {len(skipped)} duplicates).", parent=self)
+                return
+            preview = "\n".join(f"  + {c['label']} ({c['action']})" for c in to_add[:12])
+            if len(to_add) > 12:
+                preview += f"\n  ... and {len(to_add) - 12} more"
+            if skipped:
+                preview += f"\n\nSkipped {len(skipped)} duplicates/conflicts."
+            if not messagebox.askyesno("Import pack preview", f"Import {len(to_add)} commands from {os.path.basename(path)} (schema v{schema})?\n\n{preview}", parent=self):
+                return
+            self.config["commands"].extend(to_add)
             save_config(self.config)
             self._refresh_commands_list()
-            self.add_log("(workshop)", f"Imported {added} commands from {os.path.basename(path)}")
+            self.add_log("(workshop)", f"Imported {len(to_add)} commands from {os.path.basename(path)}")
+            self.notify("Command pack imported", f"Added {len(to_add)} commands from {os.path.basename(path)}")
         except Exception as e:
             messagebox.showerror("Import failed", str(e), parent=self)
 
@@ -569,9 +586,18 @@ class AppGUI(ctk.CTk):
         if not path:
             return
         try:
+            from datetime import datetime, timezone
+            pack = {
+                "schema_version": 3,
+                "version": 3,
+                "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "app_version": "3.0.0",
+                "commands": self.config["commands"],
+            }
             with open(path, "w", encoding="utf-8") as f:
-                json.dump({"version": 2, "commands": self.config["commands"]}, f, indent=2)
+                json.dump(pack, f, indent=2)
             self.add_log("(workshop)", f"Exported command pack to {os.path.basename(path)}")
+            self.notify("Command pack exported", f"Saved {len(self.config['commands'])} commands to {os.path.basename(path)}")
         except Exception as e:
             messagebox.showerror("Export failed", str(e), parent=self)
 
@@ -591,7 +617,9 @@ class AppGUI(ctk.CTk):
         self.cmd_search.bind("<KeyRelease>", lambda e: self._refresh_commands_list())
         ctk.CTkButton(hdr, text="New in Workshop", fg_color="#2ecc71", text_color="#111111",
                       command=lambda: (self.tabs.set("Workshop"), self._ws_clear())).grid(row=0, column=2, padx=6)
-        ctk.CTkButton(hdr, text="Reset Defaults", fg_color="#555555", command=self._reset_defaults).grid(row=0, column=3, padx=6)
+        ctk.CTkButton(hdr, text="Enable All", width=90, fg_color="#1f8f4e", command=lambda: self._bulk_enable(True)).grid(row=0, column=3, padx=6)
+        ctk.CTkButton(hdr, text="Disable All", width=90, fg_color="#7f8c8d", command=lambda: self._bulk_enable(False)).grid(row=0, column=4, padx=6)
+        ctk.CTkButton(hdr, text="Reset Defaults", fg_color="#555555", command=self._reset_defaults).grid(row=0, column=5, padx=6)
 
         self.commands_frame = ctk.CTkScrollableFrame(tab)
         self.commands_frame.grid(row=2, column=0, padx=12, pady=(0, 12), sticky="nsew")
@@ -675,6 +703,13 @@ class AppGUI(ctk.CTk):
         save_config(self.config)
         self._refresh_commands_list()
         self.add_log("(settings)", f"Deleted command: {removed.get('label')}")
+
+    def _bulk_enable(self, enabled: bool):
+        for c in self.config.get("commands", []):
+            c["enabled"] = enabled
+        save_config(self.config)
+        self._refresh_commands_list()
+        self.add_log("(settings)", f"{'Enabled' if enabled else 'Disabled'} all commands")
 
     def _reset_defaults(self):
         if not messagebox.askyesno("Reset commands", "Replace all commands with built-in defaults?", parent=self):
@@ -1044,6 +1079,15 @@ class AppGUI(ctk.CTk):
         self.log_box.insert("end", "\n".join(lines) + ("\n" if lines else ""))
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
+
+    def _copy_log(self):
+        try:
+            text = self.log_box.get("1.0", "end").strip()
+            self.clipboard_clear()
+            self.clipboard_append(text)
+            self.add_log("(system)", "Log copied to clipboard")
+        except Exception:
+            pass
 
     def _clear_log(self):
         self._log_entries.clear()
