@@ -47,6 +47,7 @@ class TrayController:
         self._icon = None
         self._thread: Optional[threading.Thread] = None
         self._last_state = None
+        self._status_text = "Voice PC Assistant"
 
     def _build_menu(self):
         import pystray
@@ -90,15 +91,27 @@ class TrayController:
             logger.exception("Tray icon failed")
 
     def update_icon(self, muted: bool = False, listening: bool = True):
+        self.update_state("Paused/Muted" if muted else ("Listening" if listening else "Idle"))
+
+    def update_state(self, status: str = "Listening", wake_word: str = ""):
+        """Update icon color and tooltip from app status (no-op when unchanged)."""
         if not self._icon:
             return
-        state = (muted, listening)
+        s = (status or "").lower()
+        muted = ("muted" in s) or ("paused" in s)
+        error = "error" in s
+        warn = any(k in s for k in ("confirm", "countdown", "executing", "awake", "loading", "starting"))
+        color = "#e74c3c" if muted else ("#e67e22" if error else ("#f1c40f" if warn else "#2ecc71"))
+        label = f"Voice PC Assistant — {status}"
+        if wake_word:
+            label += f" (wake: {wake_word})"
+        state = (color, label, muted)
         if state == self._last_state:
             return
         self._last_state = state
         try:
-            color = "#e74c3c" if muted else ("#2ecc71" if listening else "#f1c40f")
             self._icon.icon = create_tray_image(color=color)
+            self._icon.title = label[:127]
             self._icon.menu = self._build_menu()
             self._icon.update_menu()
         except Exception:

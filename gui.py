@@ -181,7 +181,7 @@ class ConfirmDialog(ctk.CTkToplevel):
 class AppGUI(ctk.CTk):
     def __init__(self, config: dict, event_queue: "queue.Queue", executor: CommandExecutor, listener,
                  on_quit_app, on_toggle_mute, on_manual_command, on_capture_toggle,
-                 on_confirm_response=None):
+                 on_confirm_response=None, on_status_change=None):
         super().__init__()
         self.config = config
         self.event_queue = event_queue
@@ -192,6 +192,7 @@ class AppGUI(ctk.CTk):
         self.on_manual_command = on_manual_command
         self.on_capture_toggle = on_capture_toggle
         self.on_confirm_response = on_confirm_response or (lambda approved: None)
+        self.on_status_change = on_status_change or (lambda status: None)
         self._confirm_dialog: ConfirmDialog | None = None
 
         self.title(f"{APP_NAME} v2.0")
@@ -877,6 +878,10 @@ class AppGUI(ctk.CTk):
         elif "error" in s: color = "#922b21"
         elif "loading" in s: color = "#6c3483"
         self.status_badge.configure(text=status, fg_color=color)
+        try:
+            self.on_status_change(status)
+        except Exception:
+            pass
 
     def add_log(self, heard: str, action: str, category: str = "info"):
         ts = datetime.now().strftime("%H:%M:%S")

@@ -101,10 +101,12 @@ class VoiceListener:
     def start_capture(self):
         """Workshop mode: emit live transcripts without executing commands."""
         self._capture_event.set()
+        self._emit_status("Listening (Workshop capture)")
         self._q.put(("info", "Workshop capture active — speak your phrase now"))
 
     def stop_capture(self):
         self._capture_event.clear()
+        self._emit_status("Listening")
         self._q.put(("info", "Workshop capture stopped"))
 
     def is_capturing(self) -> bool:
@@ -166,11 +168,18 @@ class VoiceListener:
             return None
         try:
             if isinstance(dev, int):
-                return dev
-            s = str(dev)
-            if ":" in s:
-                return int(s.split(":", 1)[0].strip())
-            return int(s)
+                idx = dev
+            else:
+                s = str(dev)
+                if ":" in s:
+                    idx = int(s.split(":", 1)[0].strip())
+                else:
+                    idx = int(s)
+            # verify device still exists and is an input device
+            devs = sd.query_devices()
+            if 0 <= idx < len(devs) and devs[idx].get("max_input_channels", 0) > 0:
+                return idx
+            return "missing"
         except Exception:
             try:
                 for i, d in enumerate(sd.query_devices()):
@@ -178,7 +187,7 @@ class VoiceListener:
                         return i
             except Exception:
                 pass
-        return None
+            return "missing"
 
     def _device_signature(self) -> str:
         try:
@@ -291,7 +300,12 @@ class VoiceListener:
         from vosk import KaldiRecognizer
         model_path = self._resolve_model_path(cfg)
         model = self._load_vosk_model(model_path)
-        device_index = self._resolve_device_index(cfg)
+        requested_device = self._resolve_device_index(cfg)
+        device_index = requested_device
+        fallback_note = None
+        if requested_device == "missing":
+            device_index = None
+            fallback_note = f"Configured microphone not found; using system default. Pick your mic in Settings."
         samplerate = self._get_device_samplerate(device_index)
         mode = "capture" if self.is_capturing() else "standby"
         rec = self._make_recognizer(model, samplerate, cfg, mode)
@@ -307,6 +321,9 @@ class VoiceListener:
                 pass
 
         self._emit_status("Listening")
+        if fallback_note:
+            self._q.put(("error", fallback_note))
+            logger.warning(fallback_note)
         self._q.put(("info", f"Vosk listening ({'grammar' if cfg.get('grammar_enabled', True) else 'free-form'}, device={device_index if device_index is not None else 'default'}, {samplerate} Hz)"))
 
         with sd.RawInputStream(samplerate=samplerate, blocksize=4000, device=device_index,
@@ -325,19 +342,39 @@ class VoiceListener:
                 sig = self._device_signature()
                 signature_changed = (sig != self._last_device_signature)
                 self._last_device_signature = sig
-                if (new_cfg.get("engine") != "vosk" or new_device != device_index
-                        or self._resolve_model_path(new_cfg) != model_path
-                        or new_mode != mode or new_capture != self._capture_event.is_set()):
-                    # Mode switch only: rebuild recognizer in-place without closing the stream
-                    if (new_cfg.get("engine") == "vosk" and new_device == device_index
-                            and self._resolve_model_path(new_cfg) == model_path and not signature_changed):
-                        if new_mode != mode:
-                            mode = new_mode
-                            rec = self._make_recognizer(model, samplerate, new_cfg, mode)
-                            logger.info("Recognizer mode -> %s", mode)
+
+                # If selected mic disappeared/reappeared, restart to re-resolve (fallback/restoration)
+                if new_device == "missing" and requested_device != "missing":
+                    self._q.put(("info", "Selected microphone unavailable; switching to default..."))
+                    return
+                if requested_device == "missing" and new_device != "missing":
+                    self._q.put(("info", "Preferred microphone is back; switching to it..."))
+                    return
+
+                settings_changed = (new_cfg.get("engine") != "vosk"
+                                    or new_device != requested_device
+                                    or self._resolve_model_path(new_cfg) != model_path
+                                    or signature_changed)
+
+                if settings_changed:
+                    # Mode/config change that doesn't require stream restart: rebuild grammar in-place
+                    same_stream = (new_cfg.get("engine") == "vosk"
+                                   and new_device == requested_device
+                                   and self._resolve_model_path(new_cfg) == model_path
+                                   and not signature_changed)
+                    if same_stream:
+                        rec = self._make_recognizer(model, samplerate, new_cfg, new_mode)
+                        mode = new_mode
+                        cfg = new_cfg
                         continue
                     self._q.put(("info", "Audio/settings changed, restarting listener..."))
                     return
+
+                # Mode switch only (standby <-> command <-> capture): rebuild recognizer in-place
+                if new_mode != mode:
+                    mode = new_mode
+                    rec = self._make_recognizer(model, samplerate, new_cfg, mode)
+                    logger.info("Recognizer mode -> %s", mode)
 
                 self._tick_windows(new_cfg)
                 try:
@@ -375,7 +412,8 @@ class VoiceListener:
         except Exception as e:
             raise RuntimeError("SpeechRecognition package missing; install it or select Vosk.") from e
 
-        device_index = self._resolve_device_index(cfg)
+        requested_device = self._resolve_device_index(cfg)
+        device_index = None if requested_device == "missing" else requested_device
         samplerate = self._get_device_samplerate(device_index)
         recognizer = sr.Recognizer()
         recognizer.dynamic_energy_threshold = True
@@ -389,6 +427,8 @@ class VoiceListener:
                 pass
 
         self._emit_status("Listening")
+        if requested_device == "missing":
+            self._q.put(("error", "Configured microphone not found; using system default. Pick your mic in Settings."))
         self._q.put(("info", f"Google Speech listening (device={device_index if device_index is not None else 'default'})"))
         buffer = bytearray()
         last_recog = time.time()

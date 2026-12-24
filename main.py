@@ -259,10 +259,19 @@ def main():
             config.clear(); config.update(new_config)
 
     proxy = _ListenerProxy()
+
+    def on_status_change(status: str):
+        try:
+            if tray:
+                tray.update_state(status, wake_word=config.get("wake_word", ""))
+        except Exception:
+            pass
+
     app = AppGUI(config=config, event_queue=event_q, executor=executor, listener=proxy,
                  on_quit_app=on_quit_app, on_toggle_mute=on_toggle_mute,
                  on_manual_command=on_manual_command, on_capture_toggle=on_capture_toggle,
-                 on_confirm_response=lambda approved: listener and listener.resolve_confirmation(approved))
+                 on_confirm_response=lambda approved: listener and listener.resolve_confirmation(approved),
+                 on_status_change=on_status_change)
 
     listener = VoiceListener(config=config, event_queue=event_q, get_config_callable=get_config)
     proxy._real = listener
@@ -280,9 +289,10 @@ def main():
         event_q.put(("info", "App started (v2.0)"))
 
     def sync_tray():
+        # Keep tray in sync with mute state as a safety net (status events also update it).
         try:
-            if tray and listener:
-                tray.update_icon(muted=listener.is_paused(), listening=not listener.is_paused())
+            if tray and listener and listener.is_paused():
+                tray.update_state("Paused/Muted", wake_word=config.get("wake_word", ""))
         except Exception:
             pass
         finally:
