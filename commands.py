@@ -45,6 +45,26 @@ def _run_cmd(cmd: list[str]) -> tuple[bool, str]:
         return False, str(e)
 
 
+def expand_params(params: dict) -> dict:
+    """Expand simple {placeholders} in string params (QOL for macros)."""
+    import os as _os
+    now = time.localtime()
+    repl = {
+        "{date}": time.strftime("%Y-%m-%d", now),
+        "{time}": time.strftime("%H-%M-%S", now),
+        "{user}": _os.environ.get("USERNAME", ""),
+        "{desktop}": _os.path.join(_os.path.expanduser("~"), "Desktop"),
+        "{home}": _os.path.expanduser("~"),
+    }
+    out = {}
+    for k, v in (params or {}).items():
+        if isinstance(v, str):
+            for rk, rv in repl.items():
+                v = v.replace(rk, rv)
+        out[k] = v
+    return out
+
+
 def get_volume_interface():
     try:
         from comtypes import CLSCTX_ALL
@@ -350,7 +370,7 @@ class CommandExecutor:
 
     def execute(self, action: str, heard: str = "", params: dict = None) -> tuple[bool, str]:
         action = (action or "").strip().lower()
-        params = params or {}
+        params = expand_params(params or {})
         if not action:
             return False, "No action"
 
