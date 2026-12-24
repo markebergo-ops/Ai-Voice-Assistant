@@ -22,11 +22,12 @@ class V2Tests(unittest.TestCase):
             ],
         }
         cfg = migrate_config(old)
-        self.assertEqual(cfg["version"], 2)
+        self.assertEqual(cfg["version"], 3)
         self.assertEqual(cfg["wake_word"], "Jarvis")
         self.assertTrue(cfg["grammar_enabled"])
         self.assertEqual(cfg["commands"][0]["action"], "shutdown")
         self.assertTrue(cfg["commands"][0]["enabled"])
+        self.assertIn("noise_gate_enabled", cfg)
 
     def test_grammar_standby_and_command(self):
         cfg = default_config()

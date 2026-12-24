@@ -263,6 +263,20 @@ class VoiceListener:
                 return a["partial"].strip()
         return ""
 
+    @staticmethod
+    def _effective_min_conf(cfg: dict, text: str, mode: str) -> float:
+        """Adaptive confidence gate: short phrases are noisier; command window is slightly stricter."""
+        base = float(cfg.get("grammar_min_conf", 25.0) or 25.0)
+        words = len([w for w in normalize_text(text).split() if w])
+        # short utterances (1-2 words) get a small bump to avoid hallucinations
+        if words <= 2:
+            base += 4.0
+        elif words >= 5:
+            base -= 2.0
+        if mode == "standby":
+            base += 1.0
+        return max(5.0, min(60.0, base))
+
     # ---- main loop ----
 
     def _run(self):
@@ -382,20 +396,28 @@ class VoiceListener:
                 except queue.Empty:
                     continue
 
-                # simple RMS level for GUI meter
+                # RMS level for GUI meter + optional noise gate
+                rms = 0.0
                 try:
                     arr = np.frombuffer(data, dtype=np.int16)
-                    level = float(np.sqrt(np.mean(arr.astype(np.float64) ** 2))) / 32768.0
-                    self._q.put(("level", min(1.0, level * 6)))
+                    rms = float(np.sqrt(np.mean(arr.astype(np.float64) ** 2))) / 32768.0
+                    self._q.put(("level", min(1.0, rms * 6)))
                 except Exception:
                     pass
+
+                noise_gate_on = bool(new_cfg.get("noise_gate_enabled", False))
+                gate_rms = float(new_cfg.get("noise_gate_rms", 0.012) or 0.012)
+                if noise_gate_on and rms < gate_rms and not self._listening_for_command and not self._confirm_pending:
+                    # Drop steady-silence frames to reduce grammar hallucinations; keep awake/confirm windows responsive.
+                    continue
 
                 if rec.AcceptWaveform(data):
                     text, alternatives, conf_per_word = self._parse_result(rec.Result())
                     if text:
                         # Reject low-confidence grammar hallucinations (random noise / background speech)
-                        min_conf = float(new_cfg.get("grammar_min_conf", 25.0))
+                        min_conf = self._effective_min_conf(new_cfg, text, mode)
                         if mode == "capture" or not new_cfg.get("grammar_enabled", True) or conf_per_word >= min_conf:
+                            logger.debug("Accepted (conf=%.1f min=%.1f mode=%s): %s", conf_per_word, min_conf, mode, text)
                             self._handle_final(text, alternatives, new_cfg)
                         else:
                             logger.debug("Grammar confidence rejected: %.1f < %.1f for '%s'", conf_per_word, min_conf, text)

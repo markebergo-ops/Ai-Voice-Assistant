@@ -64,20 +64,32 @@ def wake_word_phrases(wake_word: str, aliases: list[str] = None) -> list[str]:
     base = []
     for w in [wake_word] + list(aliases or []):
         raw = (w or "").lower().strip()
-        w = _clean(w)
-        if not w:
+        cleaned = _clean(w)
+        if not cleaned and not raw:
             continue
-        base.extend([w, raw])
-        for prefix in ("hey ", "okay ", "ok "):
-            base.append(prefix + w)
-        # small-model tolerance: "it is me" <-> "its me"
-        if " is " in w:
-            base.append(w.replace(" is ", "s "))
+        # include both raw and cleaned forms (raw helps matching/display; cleaned is used by grammar)
+        for form in (raw, cleaned):
+            if form:
+                base.append(form)
+        for prefix in ("hey ", "okay ", "ok ", "yo ", "hi "):
+            if cleaned:
+                base.append(prefix + cleaned)
+            if raw and raw != cleaned:
+                base.append(prefix + raw)
+        # small-model tolerance: "it is me" <-> "its me" and common mishears
+        if " is " in cleaned:
+            base.append(cleaned.replace(" is ", "s "))
+            base.append(cleaned.replace(" is ", " iz "))
+        if cleaned.startswith("its "):
+            base.append("it is " + cleaned[4:])
+        if cleaned:
+            base.append(cleaned.replace(" me", " me now"))
     # dedupe preserving order
     seen = set()
     out = []
     for p in base:
-        if p not in seen:
+        p = (p or "").strip().lower()
+        if p and p not in seen:
             seen.add(p)
             out.append(p)
     return out

@@ -727,6 +727,18 @@ class AppGUI(ctk.CTk):
         r += 1
         self.startup_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(tab, text="Run on Windows startup", variable=self.startup_var).grid(row=r, column=1, padx=16, pady=6, sticky="w")
+        r += 1
+        self.noise_gate_var = ctk.BooleanVar(value=False)
+        ng = ctk.CTkFrame(tab, fg_color="transparent")
+        ng.grid(row=r, column=1, padx=16, pady=6, sticky="w")
+        ctk.CTkCheckBox(ng, text="Noise gate (ignore very quiet audio)", variable=self.noise_gate_var).grid(row=0, column=0, padx=(0, 10))
+        ctk.CTkLabel(ng, text="RMS threshold:").grid(row=0, column=1, padx=(10, 6))
+        self.noise_gate_entry = ctk.CTkEntry(ng, width=70)
+        self.noise_gate_entry.grid(row=0, column=2, padx=6)
+        ctk.CTkButton(ng, text="Use current level", width=120, command=self._use_current_noise_level).grid(row=0, column=3, padx=8)
+        r += 1
+        self.notify_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(tab, text="Show Windows notifications for actions/errors (QOL)", variable=self.notify_var).grid(row=r, column=1, padx=16, pady=6, sticky="w")
 
         r += 1
         ctk.CTkLabel(tab, text="Global mute hotkey:").grid(row=r, column=0, padx=16, pady=8, sticky="w")
@@ -766,6 +778,9 @@ class AppGUI(ctk.CTk):
         self.cooldown_entry.delete(0, "end"); self.cooldown_entry.insert(0, str(c.get("cooldown_seconds", 3.0)))
         self.alts_entry.delete(0, "end"); self.alts_entry.insert(0, str(c.get("max_alternatives", 3)))
         self.grammar_conf_entry.delete(0, "end"); self.grammar_conf_entry.insert(0, str(c.get("grammar_min_conf", 25.0)))
+        self.noise_gate_var.set(bool(c.get("noise_gate_enabled", False)))
+        self.noise_gate_entry.delete(0, "end"); self.noise_gate_entry.insert(0, str(c.get("noise_gate_rms", 0.012)))
+        self.notify_var.set(bool(c.get("notifications_enabled", True)))
         mic = c.get("microphone_device")
         self.mic_var.set("default" if mic in (None, "", "default") else str(mic))
 
@@ -797,6 +812,12 @@ class AppGUI(ctk.CTk):
             c["grammar_min_conf"] = max(0.0, min(100.0, float(self.grammar_conf_entry.get().strip())))
         except ValueError:
             c["grammar_min_conf"] = 25.0
+        c["noise_gate_enabled"] = bool(self.noise_gate_var.get())
+        try:
+            c["noise_gate_rms"] = max(0.0, min(0.2, float(self.noise_gate_entry.get().strip())))
+        except ValueError:
+            c["noise_gate_rms"] = 0.012
+        c["notifications_enabled"] = bool(self.notify_var.get())
         c["microphone_device"] = None if self.mic_var.get() == "default" else self.mic_var.get()
         return c
 
@@ -808,6 +829,18 @@ class AppGUI(ctk.CTk):
         if current not in values:
             matched = next((v for v in values if current and v.startswith(str(current).split(":")[0] + ":")), None)
             self.mic_var.set(matched or "default")
+
+    def _use_current_noise_level(self):
+        # Use the live dashboard level as a rough gate suggestion (scaled RMS).
+        try:
+            level = float(self.level_bar.get())
+            suggested = max(0.003, min(0.08, (level / 6.0) * 1.5))
+            self.noise_gate_entry.delete(0, "end")
+            self.noise_gate_entry.insert(0, f"{suggested:.3f}")
+            self.noise_gate_var.set(True)
+            self._set_settings_status(f"Noise gate threshold set from current mic level ({suggested:.3f}). Save settings to apply.")
+        except Exception as e:
+            self._set_settings_status(f"Could not read mic level: {e}", error=True)
 
     def _save_settings(self):
         cfg = self._collect_settings()

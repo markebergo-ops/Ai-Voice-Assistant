@@ -23,7 +23,7 @@ DEFAULT_COMMANDS = [
 ]
 
 DEFAULT_CONFIG = {
-    "version": 2,
+    "version": 3,
     "wake_word": "it's me",
     "wake_word_aliases": [],
     "wake_word_enabled": True,
@@ -39,6 +39,10 @@ DEFAULT_CONFIG = {
     "run_on_startup": True,
     "hotkey": "ctrl+shift+m",
     "vosk_model_path": "models/vosk-model-small-en-us-0.15",
+    "noise_gate_enabled": False,
+    "noise_gate_rms": 0.012,
+    "notifications_enabled": True,
+    "first_run_complete": False,
     "commands": DEFAULT_COMMANDS,
 }
 
@@ -94,13 +98,13 @@ def migrate_config(raw: dict) -> dict:
             cfg[key] = val
     # Normalize types
     cfg["wake_word_aliases"] = [str(a).strip().lower() for a in (cfg.get("wake_word_aliases") or []) if str(a).strip()]
-    for k in ("awake_window_seconds", "cooldown_seconds", "grammar_min_conf"):
+    for k in ("awake_window_seconds", "cooldown_seconds", "grammar_min_conf", "noise_gate_rms"):
         try:
             cfg[k] = float(cfg[k])
         except Exception:
             cfg[k] = float(DEFAULT_CONFIG.get(k, 0))
-    for k in ("wake_word_enabled", "grammar_enabled", "partial_wake_word", "start_minimized", "run_on_startup"):
-        cfg[k] = bool(cfg[k])
+    for k in ("wake_word_enabled", "grammar_enabled", "partial_wake_word", "start_minimized", "run_on_startup", "noise_gate_enabled", "notifications_enabled", "first_run_complete"):
+        cfg[k] = bool(cfg.get(k, DEFAULT_CONFIG.get(k, False)))
     try:
         cfg["max_alternatives"] = max(1, min(5, int(cfg.get("max_alternatives", 3))))
     except Exception:
@@ -108,12 +112,14 @@ def migrate_config(raw: dict) -> dict:
     cfg["engine"] = str(cfg.get("engine") or "vosk").strip().lower()
     if cfg["engine"] not in ("vosk", "google"):
         cfg["engine"] = "vosk"
+    cfg["noise_gate_rms"] = max(0.0, min(0.2, float(cfg.get("noise_gate_rms", 0.012))))
+    cfg["grammar_min_conf"] = max(0.0, min(200.0, float(cfg.get("grammar_min_conf", 25.0))))
 
     if isinstance(raw.get("commands"), list):
         cfg["commands"] = [_sanitize_command(c) for c in raw["commands"] if isinstance(c, dict)]
     else:
         cfg["commands"] = copy.deepcopy(DEFAULT_COMMANDS)
-    cfg["version"] = 2
+    cfg["version"] = 3
     return cfg
 
 
