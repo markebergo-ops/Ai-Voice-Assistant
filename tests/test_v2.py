@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config import default_config, migrate_config
-from grammar import build_grammar, wake_word_phrases
+from grammar import build_grammar, grammar_signature, wake_word_phrases
 from commands import match_command_detailed, normalize_text
 from listener import wake_word_in_text
 
@@ -56,6 +56,17 @@ class V2Tests(unittest.TestCase):
         ok, rem = wake_word_in_text("it's me shutdown my pc", "it's me", [])
         self.assertTrue(ok)
         self.assertEqual(rem, "shutdown my pc")
+
+    def test_grammar_hot_reload_signature(self):
+        cfg = default_config()
+        sig = grammar_signature(cfg)
+        self.assertEqual(sig, grammar_signature(dict(cfg)))
+        cfg["wake_word_aliases"] = ["jarvis"]
+        self.assertNotEqual(sig, grammar_signature(cfg))
+        sig2 = grammar_signature(cfg)
+        cfg["commands"][0]["phrases"].append("power down pc")
+        self.assertNotEqual(sig2, grammar_signature(cfg))
+        self.assertIn("power down pc", json.loads(build_grammar(cfg, "command")))
 
     def test_matcher_v2(self):
         cmds = default_config()["commands"]

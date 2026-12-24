@@ -9,7 +9,7 @@ import numpy as np
 import sounddevice as sd
 
 from commands import DESTRUCTIVE_ACTIONS, match_command_detailed, normalize_text
-from grammar import build_grammar, wake_word_phrases
+from grammar import build_grammar, grammar_signature, wake_word_phrases
 
 logger = logging.getLogger("voice_pc")
 
@@ -323,6 +323,7 @@ class VoiceListener:
         samplerate = self._get_device_samplerate(device_index)
         mode = "capture" if self.is_capturing() else "standby"
         rec = self._make_recognizer(model, samplerate, cfg, mode)
+        self._last_grammar_sig = grammar_signature(cfg)
         self._last_device_signature = self._device_signature()
         q_audio: "queue.Queue[bytes]" = queue.Queue(32)
 
@@ -365,13 +366,17 @@ class VoiceListener:
                     self._q.put(("info", "Preferred microphone is back; switching to it..."))
                     return
 
+                # Grammar-relevant config changes (Workshop save, wake alias, threshold)
+                # rebuild the recognizer in-place without closing the audio stream.
+                new_grammar_sig = grammar_signature(new_cfg)
+                grammar_changed = new_grammar_sig != getattr(self, "_last_grammar_sig", None)
                 settings_changed = (new_cfg.get("engine") != "vosk"
                                     or new_device != requested_device
                                     or self._resolve_model_path(new_cfg) != model_path
-                                    or signature_changed)
+                                    or signature_changed
+                                    or grammar_changed)
 
                 if settings_changed:
-                    # Mode/config change that doesn't require stream restart: rebuild grammar in-place
                     same_stream = (new_cfg.get("engine") == "vosk"
                                    and new_device == requested_device
                                    and self._resolve_model_path(new_cfg) == model_path
@@ -380,6 +385,9 @@ class VoiceListener:
                         rec = self._make_recognizer(model, samplerate, new_cfg, new_mode)
                         mode = new_mode
                         cfg = new_cfg
+                        self._last_grammar_sig = new_grammar_sig
+                        if grammar_changed:
+                            logger.info("Grammar hot-reloaded from settings/Workshop changes")
                         continue
                     self._q.put(("info", "Audio/settings changed, restarting listener..."))
                     return
@@ -425,7 +433,6 @@ class VoiceListener:
                 elif new_cfg.get("partial_wake_word", True) and not new_capture:
                     partial = self._parse_partial(rec.PartialResult())
                     if partial:
-                        self._q.put(("capture", partial, True, [])) if new_capture else None
                         self._handle_partial(partial, new_cfg)
 
     def _run_google_loop(self, cfg: dict):

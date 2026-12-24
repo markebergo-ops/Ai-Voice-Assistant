@@ -148,3 +148,21 @@ def build_grammar(cfg: dict, mode: str = "standby") -> str | None:
     if not phrases:
         return None
     return json.dumps(phrases)
+
+
+def grammar_signature(cfg: dict) -> str:
+    """Compact signature of all grammar-affecting settings (for in-place hot reload)."""
+    import hashlib
+    relevant = {
+        "grammar_enabled": bool(cfg.get("grammar_enabled", True)),
+        "wake_word": cfg.get("wake_word", ""),
+        "wake_word_enabled": bool(cfg.get("wake_word_enabled", True)),
+        "wake_word_aliases": cfg.get("wake_word_aliases", []),
+        "max_alternatives": cfg.get("max_alternatives", 3),
+        "commands": [
+            {k: c.get(k) for k in ("label", "action", "phrases", "enabled", "safety")}
+            for c in cfg.get("commands", [])
+        ],
+    }
+    raw = json.dumps(relevant, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
