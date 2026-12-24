@@ -483,6 +483,24 @@ class AppGUI(ctk.CTk):
         cmd = self._ws_collect()
         if not cmd:
             return
+        # QOL: conflict detection across existing commands
+        conflicts = []
+        for i, other in enumerate(self.config.get('commands', [])):
+            if self._workshop_editing_index is not None and i == self._workshop_editing_index:
+                continue
+            other_phrases = set(normalize_text(x) for x in other.get('phrases', []) if x)
+            for phrase in cmd.get('phrases', []):
+                np = normalize_text(phrase)
+                if np in other_phrases:
+                    conflicts.append(f"exact phrase '{phrase}' already used by '{other.get('label')}'")
+                else:
+                    mres = match_command_detailed(phrase, [other])
+                    if mres and mres.score >= 0.9:
+                        conflicts.append(f"'{phrase}' is very similar to '{other.get('label')}' ({mres.score:.2f})")
+        if conflicts:
+            msg = "Potential conflicts:\n- " + "\n- ".join(conflicts[:6]) + "\n\nSave anyway?"
+            if not messagebox.askyesno("Phrase conflicts detected", msg, parent=self):
+                return
         cmds = self.config.setdefault("commands", [])
         if self._workshop_editing_index is not None and 0 <= self._workshop_editing_index < len(cmds):
             cmds[self._workshop_editing_index] = cmd
@@ -494,7 +512,7 @@ class AppGUI(ctk.CTk):
         save_config(self.config)
         self._refresh_commands_list()
         self.add_log("(workshop)", msg)
-        self.ws_test_result.configure(text=msg + " — saved to config.json", text_color="#8fd18f")
+        self.ws_test_result.configure(text=msg + " - saved to config.json", text_color="#8fd18f")
 
     def _ws_clear(self):
         self._workshop_editing_index = None
