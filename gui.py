@@ -195,7 +195,7 @@ class AppGUI(ctk.CTk):
         self.on_status_change = on_status_change or (lambda status: None)
         self._confirm_dialog: ConfirmDialog | None = None
 
-        self.title(f"{APP_NAME} v2.0")
+        self.title(f"{APP_NAME} v3.0")
         self.geometry("1040x740")
         self.minsize(900, 640)
         ctk.set_appearance_mode("dark")
@@ -821,6 +821,92 @@ class AppGUI(ctk.CTk):
         c["microphone_device"] = None if self.mic_var.get() == "default" else self.mic_var.get()
         return c
 
+
+    def _use_current_noise_level(self):
+        try:
+            level = float(self.level_bar.get())
+            suggested = max(0.003, min(0.08, (level / 6.0) * 1.5))
+            self.noise_gate_entry.delete(0, "end")
+            self.noise_gate_entry.insert(0, f"{suggested:.3f}")
+            self.noise_gate_var.set(True)
+            self._set_settings_status(f"Noise gate threshold set from current mic level ({suggested:.3f}). Save settings to apply.")
+        except Exception as e:
+            self._set_settings_status(f"Could not read mic level: {e}", error=True)
+
+    def notify(self, title: str, message: str):
+        if not self.config.get("notifications_enabled", True):
+            return
+        def _show():
+            try:
+                self._show_toast(title, message)
+            except Exception:
+                pass
+        try:
+            self.after(0, _show)
+        except Exception:
+            pass
+
+    def _show_toast(self, title: str, message: str):
+        try:
+            toast = ctk.CTkToplevel(self)
+            toast.overrideredirect(True)
+            toast.attributes("-topmost", True)
+            toast.configure(fg_color="#1f2937")
+            w, h = 360, 90
+            x = self.winfo_screenwidth() - w - 24
+            y = self.winfo_screenheight() - h - 60
+            toast.geometry(f"{w}x{h}+{x}+{y}")
+            ctk.CTkLabel(toast, text=title, font=ctk.CTkFont(size=13, weight="bold"), text_color="#ffffff").pack(anchor="w", padx=14, pady=(10, 2))
+            ctk.CTkLabel(toast, text=message[:160], text_color="#cbd5e1", wraplength=330, justify="left").pack(anchor="w", padx=14, pady=(0, 10))
+            toast.after(3500, toast.destroy)
+        except Exception:
+            pass
+
+    def show_first_run_wizard(self):
+        if self.config.get("first_run_complete", False):
+            return
+        try:
+            wiz = ctk.CTkToplevel(self)
+            wiz.title("Welcome to Voice PC Assistant")
+            wiz.geometry("560x420")
+            wiz.attributes("-topmost", True)
+            wiz.grab_set()
+            wiz.grid_columnconfigure(0, weight=1)
+            ctk.CTkLabel(wiz, text="Quick setup (first run)", font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0, padx=24, pady=(22, 6), sticky="w")
+            ctk.CTkLabel(wiz, text="Set the basics. You can change everything later in Settings.", text_color="#aaaaaa").grid(row=1, column=0, padx=24, pady=(0, 14), sticky="w")
+            frame = ctk.CTkFrame(wiz); frame.grid(row=2, column=0, padx=24, pady=8, sticky="nsew"); frame.grid_columnconfigure(1, weight=1)
+            ctk.CTkLabel(frame, text="Wake word:").grid(row=0, column=0, padx=12, pady=10, sticky="w")
+            wake = ctk.CTkEntry(frame, width=220); wake.insert(0, self.config.get("wake_word", "it's me")); wake.grid(row=0, column=1, padx=12, pady=10, sticky="w")
+            mic_var = ctk.StringVar(value="default")
+            ctk.CTkLabel(frame, text="Microphone:").grid(row=1, column=0, padx=12, pady=10, sticky="w")
+            mics = ["default"] + [f"{d['index']}: {d['name']}" for d in get_input_devices()]
+            ctk.CTkOptionMenu(frame, variable=mic_var, values=mics, width=320).grid(row=1, column=1, padx=12, pady=10, sticky="w")
+            grammar_var = ctk.BooleanVar(value=bool(self.config.get("grammar_enabled", True)))
+            ctk.CTkCheckBox(frame, text="Use grammar mode (recommended for accuracy)", variable=grammar_var).grid(row=2, column=1, padx=12, pady=8, sticky="w")
+            startup_var = ctk.BooleanVar(value=bool(self.config.get("run_on_startup", True)))
+            ctk.CTkCheckBox(frame, text="Start automatically with Windows", variable=startup_var).grid(row=3, column=1, padx=12, pady=8, sticky="w")
+            minimized_var = ctk.BooleanVar(value=bool(self.config.get("start_minimized", True)))
+            ctk.CTkCheckBox(frame, text="Start minimized to tray", variable=minimized_var).grid(row=4, column=1, padx=12, pady=8, sticky="w")
+            def finish():
+                self.config["wake_word"] = wake.get().strip() or "it's me"
+                self.config["microphone_device"] = None if mic_var.get() == "default" else mic_var.get()
+                self.config["grammar_enabled"] = bool(grammar_var.get())
+                self.config["run_on_startup"] = bool(startup_var.get())
+                self.config["start_minimized"] = bool(minimized_var.get())
+                self.config["first_run_complete"] = True
+                save_config(self.config)
+                ok, msg = set_windows_startup(bool(self.config["run_on_startup"]))
+                self._load_config_into_ui()
+                self.listener.trigger_restart()
+                self.add_log("(setup)", "First-run wizard completed")
+                if not ok: self.add_log("(setup)", f"Startup setting warning: {msg}")
+                wiz.destroy()
+                self.notify("Voice PC Assistant ready", f"Wake word: {self.config['wake_word']}")
+            btns = ctk.CTkFrame(wiz, fg_color="transparent"); btns.grid(row=4, column=0, padx=24, pady=18, sticky="e")
+            ctk.CTkButton(btns, text="Skip", fg_color="#555555", command=lambda: (self.config.update({"first_run_complete": True}), save_config(self.config), wiz.destroy())).grid(row=0, column=0, padx=8)
+            ctk.CTkButton(btns, text="Save and Start", fg_color="#2ecc71", text_color="#111111", command=finish).grid(row=0, column=1, padx=8)
+        except Exception:
+            logger.exception("First-run wizard failed")
     def _refresh_mics(self):
         devices = get_input_devices()
         values = ["default"] + [f"{d['index']}: {d['name']}" for d in devices]

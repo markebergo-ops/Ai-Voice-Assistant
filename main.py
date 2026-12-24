@@ -112,7 +112,7 @@ def unregister_hotkey(manager: dict):
 
 def main():
     logger = setup_logging()
-    logger.info("Starting %s v2.0", APP_NAME)
+    logger.info("Starting %s v3.0", APP_NAME)
 
     lock = acquire_single_instance_lock()
     if lock is None:
@@ -282,11 +282,14 @@ def main():
     register_hotkey(config.get("hotkey", "ctrl+shift+m"), on_toggle_mute, hotkey_manager, logger)
     listener.start()
 
+    if not config.get("first_run_complete", False):
+        app.after(350, app.show_first_run_wizard)
+
     if config.get("start_minimized", False):
         app.after(200, app.hide_to_tray)
-        event_q.put(("info", "Started minimized to tray (v2.0)"))
+        event_q.put(("info", "Started minimized to tray (v3.0)"))
     else:
-        event_q.put(("info", "App started (v2.0)"))
+        event_q.put(("info", "App started (v3.0)"))
 
     def sync_tray():
         # Keep tray in sync with mute state as a safety net (status events also update it).
