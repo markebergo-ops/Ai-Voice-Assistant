@@ -110,9 +110,12 @@ def unregister_hotkey(manager: dict):
     manager["registered"] = None
 
 
+APP_VERSION = "3.0.0"
+
+
 def main():
     logger = setup_logging()
-    logger.info("Starting %s v3.0", APP_NAME)
+    logger.info("Starting %s v%s", APP_NAME, APP_VERSION)
 
     lock = acquire_single_instance_lock()
     if lock is None:
@@ -287,9 +290,9 @@ def main():
 
     if config.get("start_minimized", False):
         app.after(200, app.hide_to_tray)
-        event_q.put(("info", "Started minimized to tray (v3.0)"))
+        event_q.put(("info", f"Started minimized to tray (v{APP_VERSION})"))
     else:
-        event_q.put(("info", "App started (v3.0)"))
+        event_q.put(("info", f"App started (v{APP_VERSION})"))
 
     def sync_tray():
         # Keep tray in sync with mute state as a safety net (status events also update it).

@@ -1092,6 +1092,12 @@ class AppGUI(ctk.CTk):
         except Exception:
             pass
 
+    def _is_hidden(self) -> bool:
+        try:
+            return not bool(self.winfo_viewable())
+        except Exception:
+            return False
+
     def _show_toast(self, title: str, message: str):
         try:
             toast = ctk.CTkToplevel(self)
@@ -1311,6 +1317,8 @@ class AppGUI(ctk.CTk):
             heard, cmd, match = event[1], event[2], event[3] if len(event) > 3 else None
             detail = f"match={match.tier} ({match.score:.2f}) → {cmd.get('action')}" if match else f"→ {cmd.get('action')}"
             self.add_log(heard, detail, category="command")
+            if self._is_hidden():
+                self.notify("Voice command executed", f"{cmd.get('label', cmd.get('action'))}: {heard}")
             self.on_manual_command(heard, cmd=cmd, from_listener=True)
         elif kind == "confirm":
             heard, cmd, match = event[1], event[2], event[3]
@@ -1341,6 +1349,7 @@ class AppGUI(ctk.CTk):
         elif kind == "error":
             self.add_log("(system)", f"ERROR: {event[1]}", category="error")
             self.set_status("Error - retrying...")
+            self.notify("Voice PC Assistant error", str(event[1]))
         elif kind == "info":
             self.add_log("(system)", event[1], category="info")
         elif kind == "awake":
