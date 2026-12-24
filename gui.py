@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from commands import ACTION_CATALOG, DESTRUCTIVE_ACTIONS, CommandExecutor, find_phrase_conflicts, match_command_detailed, normalize_text, phrase_similarity
+from commands import ACTION_CATALOG, DESTRUCTIVE_ACTIONS, CommandExecutor, find_phrase_conflicts, match_command_detailed, normalize_text, phrase_similarity, preview_sequence
 from config import app_dir, config_path, default_config, load_config, save_config
 
 logger = logging.getLogger("voice_pc")
@@ -478,6 +478,7 @@ class AppGUI(ctk.CTk):
         ctk.CTkButton(test_btns, text="Dry-Run Recognition", command=self._ws_dry_run).grid(row=0, column=0, padx=(0, 6))
         ctk.CTkButton(test_btns, text="Replay All", fg_color="#8e44ad", command=self._ws_replay_all).grid(row=0, column=1, padx=6)
         ctk.CTkButton(test_btns, text="Test Action Now", fg_color="#2874a6", command=self._ws_test_action).grid(row=0, column=2, padx=6)
+        ctk.CTkButton(test_btns, text="Preview Macro", width=110, fg_color="#16a085", command=self._ws_preview_macro).grid(row=0, column=3, padx=6)
         self.ws_test_result = ctk.CTkLabel(right, text="No test run yet.", wraplength=440, justify="left", text_color="#cccccc")
         self.ws_test_result.grid(row=8, column=0, columnspan=2, padx=12, pady=(0, 8), sticky="w")
 
@@ -646,6 +647,17 @@ class AppGUI(ctk.CTk):
             else:
                 results.append(f"'{t}' → NO MATCH (try adding this phrase or lowering min confidence)")
         self.ws_test_result.configure(text="\n".join(results), text_color="#8fd18f" if all("NO MATCH" not in r for r in results) else "#e67e73")
+
+    def _ws_preview_macro(self):
+        cmd = self._ws_collect()
+        if not cmd:
+            return
+        if cmd["action"] != "sequence":
+            self.ws_test_result.configure(text="Macro preview applies to the 'sequence' action.", text_color="#e67e22")
+            return
+        lines = preview_sequence((cmd.get("params") or {}).get("steps", ""))
+        lines.insert(0, "Macro dry-run (variables expanded, nothing executed):")
+        self.ws_test_result.configure(text="\n".join(lines), text_color="#8fd18f")
 
     def _ws_test_action(self):
         cmd = self._ws_collect()
@@ -820,6 +832,20 @@ class AppGUI(ctk.CTk):
             ctk.CTkButton(btns, text="Edit", width=60, command=lambda i=idx: self._edit_command(i)).grid(row=0, column=1, padx=3)
             ctk.CTkButton(btns, text="Delete", width=65, fg_color="#b03a2e", hover_color="#922b21",
                           command=lambda i=idx: self._delete_command(i)).grid(row=0, column=2, padx=3)
+            ctk.CTkButton(btns, text="↑", width=30, fg_color="#555555",
+                          command=lambda i=idx: self._move_command(i, -1)).grid(row=1, column=0, padx=3, pady=(4, 0))
+            ctk.CTkButton(btns, text="↓", width=30, fg_color="#555555",
+                          command=lambda i=idx: self._move_command(i, 1)).grid(row=1, column=1, padx=3, pady=(4, 0))
+
+    def _move_command(self, index: int, delta: int):
+        """Reorder priority: earlier commands win conflicting fuzzy matches."""
+        cmds = self.config.get("commands", [])
+        target = index + delta
+        if 0 <= index < len(cmds) and 0 <= target < len(cmds):
+            cmds[index], cmds[target] = cmds[target], cmds[index]
+            save_config(self.config)
+            self._refresh_commands_list()
+            self.add_log("(settings)", f"Moved command '{cmds[target].get('label')}' to position {target + 1}")
 
     def _toggle_command_enabled(self, index: int):
         cmds = self.config["commands"]

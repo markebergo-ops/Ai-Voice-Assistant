@@ -74,24 +74,71 @@ def find_phrase_conflicts(cmd: dict, commands: list[dict], editing_index: int | 
     return conflicts
 
 
+def _clipboard_text() -> str:
+    try:
+        import subprocess as _sp
+        r = _sp.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, creationflags=getattr(_sp, "CREATE_NO_WINDOW", 0), timeout=5)
+        return (r.stdout or "").strip()
+    except Exception:
+        return ""
+
+
 def expand_params(params: dict) -> dict:
-    """Expand simple {placeholders} in string params (QOL for macros)."""
+    """Expand {placeholders} and %clipboard% in string params (macro authoring QOL)."""
     import os as _os
     now = time.localtime()
+    home = _os.path.expanduser("~")
     repl = {
         "{date}": time.strftime("%Y-%m-%d", now),
         "{time}": time.strftime("%H-%M-%S", now),
         "{user}": _os.environ.get("USERNAME", ""),
-        "{desktop}": _os.path.join(_os.path.expanduser("~"), "Desktop"),
-        "{home}": _os.path.expanduser("~"),
+        "{desktop}": _os.path.join(home, "Desktop"),
+        "{documents}": _os.path.join(home, "Documents"),
+        "{home}": home,
     }
     out = {}
     for k, v in (params or {}).items():
         if isinstance(v, str):
             for rk, rv in repl.items():
                 v = v.replace(rk, rv)
+            if "%clipboard%" in v:
+                v = v.replace("%clipboard%", _clipboard_text())
         out[k] = v
     return out
+
+
+def parse_sequence_steps(steps_raw: str) -> list[tuple[str, dict]]:
+    """Parse 'action|params_json' lines into a list of (action, params)."""
+    steps = []
+    for line in str(steps_raw or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if "|" in line:
+            sub_action, sub_params_s = line.split("|", 1)
+            try:
+                sub_params = json.loads(sub_params_s)
+                if not isinstance(sub_params, dict):
+                    sub_params = {}
+            except Exception:
+                sub_params = {}
+        else:
+            sub_action, sub_params = line, {}
+        steps.append((sub_action.strip(), sub_params))
+    return steps
+
+
+def preview_sequence(steps_raw: str) -> list[str]:
+    """Dry-run preview of a macro: expanded step actions and params."""
+    lines = []
+    for idx, (action, params) in enumerate(parse_sequence_steps(steps_raw), 1):
+        expanded = expand_params(params)
+        summary = ", ".join(f"{k}={str(v)[:40]}" for k, v in expanded.items())
+        lines.append(f"Step {idx}: {action}" + (f" ({summary})" if summary else ""))
+    if not lines:
+        lines.append("(no steps defined)")
+    return lines
 
 
 def get_volume_interface():
@@ -573,23 +620,15 @@ class CommandExecutor:
             steps_raw = str(params.get("steps", "")).strip()
             if not steps_raw:
                 return False, "No steps specified"
+            steps = parse_sequence_steps(steps_raw)
+            if not steps:
+                return False, "No valid steps specified"
             def run_sequence():
-                for line in steps_raw.splitlines():
-                    line = line.strip()
-                    if not line:
-                        continue
-                    if "|" in line:
-                        sub_action, sub_params_s = line.split("|", 1)
-                        try:
-                            sub_params = json.loads(sub_params_s)
-                        except Exception:
-                            sub_params = {}
-                    else:
-                        sub_action, sub_params = line, {}
-                    self.execute(sub_action.strip(), heard="(sequence)", params=sub_params)
+                for sub_action, sub_params in steps:
+                    self.execute(sub_action, heard="(sequence)", params=sub_params)
             threading.Thread(target=run_sequence, daemon=True, name="sequence-action").start()
-            self._log(heard, "Started action sequence")
-            return True, "Action sequence started"
+            self._log(heard, f"Started action sequence ({len(steps)} steps)")
+            return True, f"Action sequence started ({len(steps)} steps)"
 
         self._log(heard, f"Unknown action: {action}")
         return False, f"Unknown action: {action}"

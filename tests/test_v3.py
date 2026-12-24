@@ -88,6 +88,20 @@ class WorkshopTakeTests(unittest.TestCase):
         self.assertEqual(find_phrase_conflicts(cfg["commands"][0], cfg["commands"], editing_index=0), [])
 
 
+    def test_macro_sequence_preview_and_variables(self):
+        from commands import expand_params, parse_sequence_steps, preview_sequence
+        steps = 'open_app|{"path": "{desktop}\\\\report-{date}.txt"}\nwait|{"seconds": 2}\n{clipboard}'
+        parsed = parse_sequence_steps(steps)
+        self.assertEqual(len(parsed), 3)
+        self.assertEqual(parsed[1][0], "wait")
+        lines = preview_sequence(steps)
+        self.assertIn("Step 1: open_app", lines[0])
+        self.assertIn("Step 3:", lines[2])
+        expanded = expand_params({"path": "{desktop}/{date}", "note": "{user}"})
+        self.assertIn("Desktop", expanded["path"])
+        self.assertTrue(expanded["note"])
+
+
 class PhraseBankTests(unittest.TestCase):
     def test_adaptive_confidence_scales_by_length_and_mode(self):
         cfg = default_config()
