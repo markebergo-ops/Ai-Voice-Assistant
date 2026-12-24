@@ -178,6 +178,107 @@ class ConfirmDialog(ctk.CTkToplevel):
                 pass
 
 
+class MicTestDialog(ctk.CTkToplevel):
+    """3-second live mic calibration: RMS/peak readout + suggested noise gate threshold."""
+
+    def __init__(self, parent, device_value):
+        super().__init__(parent)
+        self.title("Test Microphone")
+        self.geometry("460x260")
+        self.resizable(False, False)
+        self.attributes("-topmost", True)
+        self.grid_columnconfigure(0, weight=1)
+        self._stop = threading.Event()
+        self.suggested_rms = 0.012
+
+        ctk.CTkLabel(self, text="Speak normally for 3 seconds, then stay quiet for 1 second",
+                     font=ctk.CTkFont(size=13, weight="bold")).grid(row=0, column=0, padx=20, pady=(18, 8))
+        self.bar = ctk.CTkProgressBar(self, width=380, height=14)
+        self.bar.set(0)
+        self.bar.grid(row=1, column=0, padx=20, pady=8)
+        self.readout = ctk.CTkLabel(self, text="Listening...", font=ctk.CTkFont(family="Consolas", size=12),
+                                    justify="left", anchor="w")
+        self.readout.grid(row=2, column=0, padx=20, pady=(8, 4), sticky="ew")
+        self.result = ctk.CTkLabel(self, text="", text_color="#8fd18f", justify="left", wraplength=400)
+        self.result.grid(row=3, column=0, padx=20, pady=(4, 8), sticky="ew")
+        btns = ctk.CTkFrame(self, fg_color="transparent")
+        btns.grid(row=4, column=0, padx=20, pady=(4, 18))
+        self.apply_btn = ctk.CTkButton(btns, text="Apply threshold", fg_color="#2ecc71", text_color="#111111",
+                                       command=self._apply, state="disabled")
+        self.apply_btn.grid(row=0, column=0, padx=(0, 8))
+        ctk.CTkButton(btns, text="Close", fg_color="#555555", command=self._close).grid(row=0, column=1, padx=8)
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        threading.Thread(target=lambda: self._sample(device_value), daemon=True, name="mic-calibration").start()
+
+    def _sample(self, device_value):
+        import numpy as np
+        import sounddevice as sd
+        idx = None
+        if device_value and device_value != "default":
+            try:
+                idx = int(str(device_value).split(":", 1)[0].strip())
+            except Exception:
+                idx = None
+        sr = 16000
+        try:
+            info = sd.query_devices(kind="input") if idx is None else sd.query_devices(idx, kind="input")
+            sr = 16000 if int(info.get("default_samplerate", 16000)) >= 16000 else int(info.get("default_samplerate", 16000))
+        except Exception:
+            pass
+
+        q = queue.Queue(64)
+        def cb(indata, frames, time_info, status):
+            try:
+                q.put_nowait(bytes(indata))
+            except queue.Full:
+                pass
+        rms_samples, peaks = [], []
+        try:
+            with sd.RawInputStream(samplerate=sr, blocksize=2000, device=idx, dtype="int16", channels=1, callback=cb):
+                end_time = time.time() + 3.0
+                while time.time() < end_time and not self._stop.is_set():
+                    try:
+                        chunk = q.get(timeout=0.15)
+                    except queue.Empty:
+                        continue
+                    arr = np.frombuffer(chunk, dtype=np.int16)
+                    rms = float(np.sqrt(np.mean(arr.astype(np.float64) ** 2))) / 32768.0
+                    peak = float(np.max(np.abs(arr.astype(np.float64)))) / 32768.0
+                    rms_samples.append(rms)
+                    peaks.append(peak)
+                    self.after(0, lambda r=rms, pk=peak: (self.bar.set(min(1.0, r * 8)),
+                                                          self.readout.configure(text=f"Live RMS: {r:.4f}   Peak: {pk:.4f}")))
+        except Exception as e:
+            self.after(0, lambda: self.result.configure(text=f"Microphone error: {e}", text_color="#e67e73"))
+            return
+        if not rms_samples:
+            self.after(0, lambda: self.result.configure(text="No audio captured. Check mic permissions.", text_color="#e67e73"))
+            return
+        baseline = sorted(rms_samples)[max(0, int(len(rms_samples) * 0.2))]
+        peak_val = max(peaks)
+        silence = sum(1 for r in rms_samples if r < 0.005) / len(rms_samples)
+        self.suggested_rms = max(0.003, min(0.08, round(baseline * 2.0, 4)))
+        advice = "Good input level." if peak_val >= 0.08 else "Quiet mic - speak closer or raise Windows mic gain."
+        if silence > 0.75:
+            advice += " Mostly silence detected."
+        msg = (f"Peak: {peak_val:.3f}  |  Baseline RMS: {baseline:.4f}  |  Silence: {silence * 100:.0f}%\n"
+               f"{advice}  Suggested noise gate: {self.suggested_rms:.4f}")
+        self.after(0, lambda: (self.result.configure(text=msg),
+                               self.apply_btn.configure(state="normal"),
+                               self.bar.set(0)))
+
+    def _apply(self):
+        self.master.noise_gate_entry.delete(0, "end")
+        self.master.noise_gate_entry.insert(0, f"{self.suggested_rms:.4f}")
+        self.master.noise_gate_var.set(True)
+        self.master._set_settings_status(f"Mic calibration applied: gate {self.suggested_rms:.4f}. Click Save Settings.")
+        self._close()
+
+    def _close(self):
+        self._stop.set()
+        self.destroy()
+
+
 class AppGUI(ctk.CTk):
     def __init__(self, config: dict, event_queue: "queue.Queue", executor: CommandExecutor, listener,
                  on_quit_app, on_toggle_mute, on_manual_command, on_capture_toggle,
@@ -730,6 +831,7 @@ class AppGUI(ctk.CTk):
         self.mic_menu = ctk.CTkOptionMenu(tab, variable=self.mic_var, values=["default"], width=480)
         self.mic_menu.grid(row=r, column=1, padx=16, pady=(18, 8), sticky="w")
         ctk.CTkButton(tab, text="Refresh", width=90, command=self._refresh_mics).grid(row=r, column=2, padx=16, pady=(18, 8))
+        ctk.CTkButton(tab, text="Test Mic", width=90, fg_color="#2874a6", command=lambda: MicTestDialog(self, self.mic_var.get())).grid(row=r, column=3, padx=(0, 16), pady=(18, 8))
 
         r += 1
         ctk.CTkLabel(tab, text="Recognition engine:").grid(row=r, column=0, padx=16, pady=8, sticky="w")
