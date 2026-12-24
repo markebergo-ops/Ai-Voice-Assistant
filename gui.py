@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from commands import ACTION_CATALOG, DESTRUCTIVE_ACTIONS, CommandExecutor, match_command_detailed, normalize_text
+from commands import ACTION_CATALOG, DESTRUCTIVE_ACTIONS, CommandExecutor, find_phrase_conflicts, match_command_detailed, normalize_text, phrase_similarity
 from config import app_dir, config_path, default_config, load_config, save_config
 
 logger = logging.getLogger("voice_pc")
@@ -312,6 +312,8 @@ class AppGUI(ctk.CTk):
         self._log_filter = "All"
         self._capturing = False
         self._workshop_takes: list[str] = []
+        self._workshop_take_conf: dict[str, float] = {}
+        self._workshop_rejected: set[str] = set()
         self._workshop_alternatives: list[str] = []
         self._workshop_editing_index: int | None = None
 
@@ -426,13 +428,17 @@ class AppGUI(ctk.CTk):
         self.capture_box.grid(row=3, column=0, padx=12, pady=(0, 6), sticky="nsew")
         self.capture_box.configure(state="disabled")
 
-        ctk.CTkLabel(left, text="Alternative interpretations (click to add as phrase):", text_color="#aaaaaa").grid(row=4, column=0, padx=12, pady=(4, 2), sticky="w")
-        self.alt_frame = ctk.CTkScrollableFrame(left, height=54, orientation="horizontal")
-        self.alt_frame.grid(row=5, column=0, padx=12, pady=(0, 6), sticky="ew")
+        ctk.CTkLabel(left, text="Captured takes (auto-merged; accept/skip each):", text_color="#aaaaaa").grid(row=4, column=0, padx=12, pady=(4, 2), sticky="w")
+        self.takes_frame = ctk.CTkScrollableFrame(left, height=86, orientation="horizontal")
+        self.takes_frame.grid(row=5, column=0, padx=12, pady=(0, 6), sticky="ew")
 
-        ctk.CTkLabel(left, text="Phrase variants (one per line):", text_color="#aaaaaa").grid(row=6, column=0, padx=12, pady=(4, 2), sticky="w")
+        ctk.CTkLabel(left, text="Alternative interpretations (click to add as phrase):", text_color="#aaaaaa").grid(row=6, column=0, padx=12, pady=(4, 2), sticky="w")
+        self.alt_frame = ctk.CTkScrollableFrame(left, height=54, orientation="horizontal")
+        self.alt_frame.grid(row=7, column=0, padx=12, pady=(0, 6), sticky="ew")
+
+        ctk.CTkLabel(left, text="Phrase variants (one per line):", text_color="#aaaaaa").grid(row=8, column=0, padx=12, pady=(4, 2), sticky="w")
         self.ws_phrases = ctk.CTkTextbox(left, height=110, font=ctk.CTkFont(family="Consolas", size=11))
-        self.ws_phrases.grid(row=7, column=0, padx=12, pady=(0, 10), sticky="ew")
+        self.ws_phrases.grid(row=9, column=0, padx=12, pady=(0, 10), sticky="ew")
 
         # Right column: action + test + save
         right = ctk.CTkFrame(tab)
@@ -469,8 +475,9 @@ class AppGUI(ctk.CTk):
         ctk.CTkLabel(right, text="STEP 3 — Test", font=ctk.CTkFont(size=14, weight="bold")).grid(row=6, column=0, columnspan=2, padx=12, pady=(14, 4), sticky="w")
         test_btns = ctk.CTkFrame(right, fg_color="transparent")
         test_btns.grid(row=7, column=0, columnspan=2, padx=12, pady=(0, 6), sticky="ew")
-        ctk.CTkButton(test_btns, text="Dry-Run Recognition", command=self._ws_dry_run).grid(row=0, column=0, padx=(0, 8))
-        ctk.CTkButton(test_btns, text="Test Action Now", fg_color="#2874a6", command=self._ws_test_action).grid(row=0, column=1, padx=8)
+        ctk.CTkButton(test_btns, text="Dry-Run Recognition", command=self._ws_dry_run).grid(row=0, column=0, padx=(0, 6))
+        ctk.CTkButton(test_btns, text="Replay All", fg_color="#8e44ad", command=self._ws_replay_all).grid(row=0, column=1, padx=6)
+        ctk.CTkButton(test_btns, text="Test Action Now", fg_color="#2874a6", command=self._ws_test_action).grid(row=0, column=2, padx=6)
         self.ws_test_result = ctk.CTkLabel(right, text="No test run yet.", wraplength=440, justify="left", text_color="#cccccc")
         self.ws_test_result.grid(row=8, column=0, columnspan=2, padx=12, pady=(0, 8), sticky="w")
 
@@ -531,6 +538,73 @@ class AppGUI(ctk.CTk):
             self.ws_phrases.insert("1.0", "\n".join(cur))
             self.ws_test_result.configure(text=f"Added phrase variant: '{phrase}'", text_color="#8fd18f")
 
+    def _add_take(self, text: str, confidence: float = 0.0):
+        """Auto-merge unique spoken takes into phrase variants, with per-take accept/reject."""
+        norm = " ".join((text or "").strip().lower().split())
+        if not norm or norm in self._workshop_rejected:
+            return
+        self._workshop_take_conf[norm] = float(confidence or 0.0)
+        self._append_capture(f"  [take {len(self._workshop_takes) + 1}] {text}"
+                             + (f" (conf {confidence:.0f})" if confidence else "") + "\n")
+        if norm not in self._workshop_takes:
+            self._workshop_takes.append(norm)
+            self._add_phrase_variant(norm)
+        self._refresh_takes_panel()
+
+    def _remove_take(self, text: str):
+        norm = " ".join((text or "").strip().lower().split())
+        self._workshop_rejected.add(norm)
+        if norm in self._workshop_takes:
+            self._workshop_takes.remove(norm)
+        # remove from phrase variants textbox if present
+        cur = [p.strip() for p in self.ws_phrases.get("1.0", "end").splitlines() if p.strip()]
+        kept = [p for p in cur if p.lower() != norm]
+        if kept != cur:
+            self.ws_phrases.delete("1.0", "end")
+            self.ws_phrases.insert("1.0", "\n".join(kept))
+        self._refresh_takes_panel()
+        self.ws_test_result.configure(text=f"Rejected take: '{text}'", text_color="#e67e22")
+
+    def _refresh_takes_panel(self):
+        for child in self.takes_frame.winfo_children():
+            child.destroy()
+        first = self._workshop_takes[0] if self._workshop_takes else ""
+        for idx, take in enumerate(self._workshop_takes, 1):
+            conf = self._workshop_take_conf.get(take, 0.0)
+            sim = phrase_similarity(first, take) if first else 0.0
+            chip = ctk.CTkFrame(self.takes_frame, fg_color="#2b3138")
+            chip.pack(side="left", padx=4, pady=4)
+            meta = f"#{idx}"
+            if conf:
+                meta += f" conf:{conf:.0f}"
+            if idx > 1:
+                meta += f" sim:{sim:.0%}"
+            ctk.CTkLabel(chip, text=f"{meta}\n{take[:28]}", font=ctk.CTkFont(size=10),
+                         justify="left", anchor="w").pack(side="left", padx=(8, 4), pady=4)
+            ctk.CTkButton(chip, text="x", width=24, fg_color="#b03a2e",
+                          command=lambda x=take: self._remove_take(x)).pack(side="left", padx=(0, 6))
+
+    def _ws_replay_all(self):
+        """Replay all current phrase variants against ALL commands to spot hijacking."""
+        cmd = self._ws_collect()
+        if not cmd:
+            return
+        phrases = [" ".join(p.strip().lower().split()) for p in self.ws_phrases.get("1.0", "end").splitlines() if p.strip()]
+        other_cmds = [c for i, c in enumerate(self.config.get("commands", []))
+                      if not (self._workshop_editing_index is not None and i == self._workshop_editing_index)]
+        lines, bad = [], 0
+        for phrase in phrases[:12]:
+            winner = match_command_detailed(phrase, other_cmds)
+            if winner:
+                lines.append(f"'{phrase}' → hijacked by '{winner.command['label']}' ({winner.tier} {winner.score:.2f})")
+                bad += 1
+            else:
+                lines.append(f"'{phrase}' → clear (no conflict)")
+        if len(phrases) > 12:
+            lines.append(f"... {len(phrases) - 12} more phrases not shown")
+        self.ws_test_result.configure(text="\n".join(lines) if lines else "No phrases to replay.",
+                                      text_color="#e67e73" if bad else "#8fd18f")
+
     def _ws_collect(self) -> dict | None:
         label = self.ws_label.get().strip()
         action = self.ws_action_var.get()
@@ -585,20 +659,8 @@ class AppGUI(ctk.CTk):
         cmd = self._ws_collect()
         if not cmd:
             return
-        # QOL: conflict detection across existing commands
-        conflicts = []
-        for i, other in enumerate(self.config.get('commands', [])):
-            if self._workshop_editing_index is not None and i == self._workshop_editing_index:
-                continue
-            other_phrases = set(normalize_text(x) for x in other.get('phrases', []) if x)
-            for phrase in cmd.get('phrases', []):
-                np = normalize_text(phrase)
-                if np in other_phrases:
-                    conflicts.append(f"exact phrase '{phrase}' already used by '{other.get('label')}'")
-                else:
-                    mres = match_command_detailed(phrase, [other])
-                    if mres and mres.score >= 0.9:
-                        conflicts.append(f"'{phrase}' is very similar to '{other.get('label')}' ({mres.score:.2f})")
+        # Multi-take QOL: conflict detection across all existing commands
+        conflicts = find_phrase_conflicts(cmd, self.config.get('commands', []), self._workshop_editing_index)
         if conflicts:
             msg = "Potential conflicts:\n- " + "\n- ".join(conflicts[:6]) + "\n\nSave anyway?"
             if not messagebox.askyesno("Phrase conflicts detected", msg, parent=self):
@@ -619,6 +681,8 @@ class AppGUI(ctk.CTk):
     def _ws_clear(self):
         self._workshop_editing_index = None
         self._workshop_takes.clear()
+        self._workshop_take_conf.clear()
+        self._workshop_rejected.clear()
         self._workshop_alternatives.clear()
         self.ws_label.delete(0, "end")
         self.ws_phrases.delete("1.0", "end")
@@ -629,6 +693,7 @@ class AppGUI(ctk.CTk):
         self.capture_box.configure(state="disabled")
         for child in self.alt_frame.winfo_children():
             child.destroy()
+        self._refresh_takes_panel()
         self.ws_test_result.configure(text="Ready for a new command.", text_color="#cccccc")
 
     def _ws_delete_editing(self):
@@ -1236,13 +1301,11 @@ class AppGUI(ctk.CTk):
                                                  match.score, 6, _respond)
         elif kind == "capture":
             text, is_partial, alts = event[1], event[2], event[3]
+            conf = event[4] if len(event) > 4 else 0.0
             if is_partial:
                 self._append_capture(f"  … {text}\r", tag="partial")
             else:
-                self._append_capture(f"{text}\n")
-                if text not in self._workshop_takes:
-                    self._workshop_takes.append(text)
-                self._add_phrase_variant(text)
+                self._add_take(text, conf)
                 self._show_alternatives(alts)
                 self._workshop_alternatives = alts
         elif kind == "workshop":

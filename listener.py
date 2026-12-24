@@ -15,7 +15,7 @@ logger = logging.getLogger("voice_pc")
 
 # Queue events:
 # ("status", str) | ("heard", str) | ("command", heard, cmd, MatchResult)
-# ("confirm", heard, cmd, MatchResult) | ("capture", text, is_partial, alternatives)
+# ("confirm", heard, cmd, MatchResult) | ("capture", text, is_partial, alternatives, confidence)
 # ("error", str) | ("info", str) | ("awake", bool) | ("level", float) | ("log", heard, action)
 
 
@@ -426,7 +426,7 @@ class VoiceListener:
                         min_conf = self._effective_min_conf(new_cfg, text, mode)
                         if mode == "capture" or not new_cfg.get("grammar_enabled", True) or conf_per_word >= min_conf:
                             logger.debug("Accepted (conf=%.1f min=%.1f mode=%s): %s", conf_per_word, min_conf, mode, text)
-                            self._handle_final(text, alternatives, new_cfg)
+                            self._handle_final(text, alternatives, new_cfg, conf_per_word)
                         else:
                             logger.debug("Grammar confidence rejected: %.1f < %.1f for '%s'", conf_per_word, min_conf, text)
                     self._partial_wake_fired = False
@@ -531,10 +531,10 @@ class VoiceListener:
             self._partial_wake_fired = True
             self._enter_command_window(cfg, early=True)
 
-    def _handle_final(self, text: str, alternatives: list[str], cfg: dict):
+    def _handle_final(self, text: str, alternatives: list[str], cfg: dict, confidence: float = 0.0):
         # Workshop capture mode: forward everything, execute nothing
         if self.is_capturing():
-            self._q.put(("capture", text, False, alternatives))
+            self._q.put(("capture", text, False, alternatives, confidence))
             return
 
         cleaned = " ".join(text.strip().split())

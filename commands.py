@@ -45,6 +45,35 @@ def _run_cmd(cmd: list[str]) -> tuple[bool, str]:
         return False, str(e)
 
 
+def phrase_similarity(a: str, b: str) -> float:
+    """0..1 similarity between two spoken phrases (for Workshop take chips)."""
+    from difflib import SequenceMatcher
+    na, nb = normalize_text(a or ""), normalize_text(b or "")
+    if not na and not nb:
+        return 1.0
+    if not na or not nb:
+        return 0.0
+    return round(SequenceMatcher(None, na, nb).ratio(), 2)
+
+
+def find_phrase_conflicts(cmd: dict, commands: list[dict], editing_index: int | None = None) -> list[str]:
+    """Detect exact or high-overlap phrase collisions with other commands."""
+    conflicts = []
+    for i, other in enumerate(commands or []):
+        if editing_index is not None and i == editing_index:
+            continue
+        other_phrases = set(normalize_text(x) for x in other.get("phrases", []) if x)
+        for phrase in cmd.get("phrases", []):
+            np = normalize_text(phrase)
+            if np in other_phrases:
+                conflicts.append(f"exact phrase '{phrase}' already used by '{other.get('label')}'")
+            else:
+                mres = match_command_detailed(phrase, [other])
+                if mres and mres.score >= 0.9:
+                    conflicts.append(f"'{phrase}' is very similar to '{other.get('label')}' ({mres.score:.2f})")
+    return conflicts
+
+
 def expand_params(params: dict) -> dict:
     """Expand simple {placeholders} in string params (QOL for macros)."""
     import os as _os

@@ -73,6 +73,21 @@ class ListenerConfirmTests(unittest.TestCase):
         self.assertIsNone(self.listener._confirm_pending)
 
 
+class WorkshopTakeTests(unittest.TestCase):
+    def test_take_similarity_and_conflicts(self):
+        from commands import find_phrase_conflicts, phrase_similarity
+        from config import default_config
+        cfg = default_config()
+        self.assertGreater(phrase_similarity("open notepad", "open note pad"), 0.8)
+        self.assertLess(phrase_similarity("open notepad", "shutdown my pc"), 0.4)
+        new_cmd = {"label": "Custom", "action": "open_app", "phrases": ["shutdown my pc", "restart my pc"]}
+        conflicts = find_phrase_conflicts(new_cmd, cfg["commands"])
+        self.assertTrue(any("Shutdown PC" in c for c in conflicts))
+        self.assertTrue(any("Restart PC" in c for c in conflicts))
+        # editing index excludes self
+        self.assertEqual(find_phrase_conflicts(cfg["commands"][0], cfg["commands"], editing_index=0), [])
+
+
 class PhraseBankTests(unittest.TestCase):
     def test_adaptive_confidence_scales_by_length_and_mode(self):
         cfg = default_config()
