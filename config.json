@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "wake_word": "it's me",
   "wake_word_aliases": [],
   "wake_word_enabled": true,
@@ -15,6 +15,10 @@
   "run_on_startup": true,
   "hotkey": "ctrl+shift+m",
   "vosk_model_path": "models/vosk-model-small-en-us-0.15",
+  "noise_gate_enabled": false,
+  "noise_gate_rms": 0.012,
+  "notifications_enabled": true,
+  "first_run_complete": false,
   "commands": [
     {
       "label": "Shutdown PC",

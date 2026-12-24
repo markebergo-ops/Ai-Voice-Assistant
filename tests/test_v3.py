@@ -73,5 +73,23 @@ class ListenerConfirmTests(unittest.TestCase):
         self.assertIsNone(self.listener._confirm_pending)
 
 
+class PhraseBankTests(unittest.TestCase):
+    def test_adaptive_confidence_scales_by_length_and_mode(self):
+        cfg = default_config()
+        short = VoiceListener._effective_min_conf(cfg, "it's me", "standby")
+        phrase = VoiceListener._effective_min_conf(cfg, "shutdown my computer now please", "command")
+        self.assertGreater(short, phrase)
+        self.assertGreater(short, 14.6)  # noise hallucination score rejected
+        self.assertLessEqual(short, 60.0)
+
+    def test_phrase_bank_positive_and_negative(self):
+        from tests.phrase_bank.run import check_matcher, load_bank
+        cfg = default_config()
+        res = check_matcher(cfg, load_bank())
+        self.assertEqual(res["positive_ok"], res["positive"])
+        self.assertEqual(res["false_positives"], [])
+        self.assertTrue(res["gate_ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

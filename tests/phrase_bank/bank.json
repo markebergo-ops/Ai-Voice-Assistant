@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "description": "Phrase bank for V3.0 recognition and command matching verification",
+  "positive": [
+    {"text": "it's me shutdown my pc", "action": "shutdown"},
+    {"text": "it is me shut down the computer", "action": "shutdown"},
+    {"text": "its me turn off my pc", "action": "shutdown"},
+    {"text": "jarvis reboot my pc", "action": "restart", "wake_word": "jarvis"},
+    {"text": "it's me restart computer", "action": "restart"},
+    {"text": "it's me sign out", "action": "logoff"},
+    {"text": "it's me abort shutdown", "action": "abort_shutdown"},
+    {"text": "it's me cancel shutdown", "action": "abort_shutdown"},
+    {"text": "it's me sleep my pc", "action": "sleep"},
+    {"text": "it's me lock computer", "action": "lock"},
+    {"text": "it's me mute volume", "action": "mute_volume"},
+    {"text": "it's me unmute sound", "action": "unmute_volume"}
+  ],
+  "negative": [
+    {"text": "please open the window", "audio_only": false},
+    {"text": "the weather is nice today", "audio_only": false},
+    {"text": "hey log hey log out new to the", "audio_only": true, "note": "grammar hallucination; rejected by Vosk confidence gate"}
+  ]
+}
