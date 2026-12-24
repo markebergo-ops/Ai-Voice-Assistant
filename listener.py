@@ -122,6 +122,7 @@ class VoiceListener:
         else:
             self._emit_status("Listening")
             self._q.put(("info", "Confirmation denied; command cancelled."))
+            logger.info("Confirmation denied by user for command: %s", (pending.get("cmd") or {}).get("label"))
 
     def trigger_restart(self):
         """Ask listener loop to re-read config / audio device."""
@@ -547,8 +548,14 @@ class VoiceListener:
         action = (cmd.get("action") or "").lower()
         safety = (cmd.get("safety") or "auto").lower()
         destructive = (safety == "destructive" or (safety == "auto" and action in DESTRUCTIVE_ACTIONS))
-        # Ambiguous destructive match -> require spoken confirmation
-        if not skip_confirm and destructive and match.tier in ("fuzzy", "intent") and match.score < 0.8:
+        # Confirmation required for explicitly "confirm" commands, or ambiguous destructive auto-matches.
+        needs_confirm = False
+        if not skip_confirm:
+            if safety == "confirm":
+                needs_confirm = True
+            elif destructive and match.tier in ("fuzzy", "intent") and match.score < 0.8:
+                needs_confirm = True
+        if needs_confirm:
             self._confirm_pending = {
                 "cmd": cmd,
                 "heard": heard,
@@ -558,6 +565,9 @@ class VoiceListener:
             self._emit_status("Confirm command...")
             self._q.put(("confirm", heard, cmd, match))
             return
+        # Any explicit cancel/abort command should also clear a lingering confirmation
+        if action == "abort_shutdown":
+            self._confirm_pending = None
         self._last_command_time = time.time()
         self._q.put(("command", heard, cmd, match))
 

@@ -24,9 +24,9 @@ class ListenerConfirmTests(unittest.TestCase):
                 break
         return out
 
-    def _match(self, cmd):
+    def _match(self, cmd, score=0.65, tier="fuzzy"):
         from commands import MatchResult
-        return MatchResult(command=cmd, score=0.65, tier="fuzzy", phrase="shut down the computer")
+        return MatchResult(command=cmd, score=score, tier=tier, phrase="shut down the computer")
 
     def test_spoken_yes_executes_once_without_reconfirming(self):
         shutdown = next(c for c in self.cfg["commands"] if c["action"] == "shutdown")
@@ -50,6 +50,26 @@ class ListenerConfirmTests(unittest.TestCase):
         self.listener.resolve_confirmation(False)
         events = self._drain()
         self.assertFalse(any(e[0] == "command" for e in events))
+        self.assertIsNone(self.listener._confirm_pending)
+
+    def test_explicit_confirm_safety_requires_confirmation(self):
+        cmd = {"label": "Open secret", "action": "open_url", "enabled": True,
+               "safety": "confirm", "phrases": ["open secret"], "params": {"url": "https://example.com"}}
+        self.listener._commit_command("open secret", cmd, self._match(cmd, score=1.0, tier="exact"), self.cfg)
+        events = self._drain()
+        self.assertFalse(any(e[0] == "command" for e in events))
+        confirms = [e for e in events if e[0] == "confirm"]
+        self.assertEqual(len(confirms), 1)
+        self.assertIsNotNone(self.listener._confirm_pending)
+
+    def test_abort_command_clears_pending_confirmation(self):
+        shutdown = next(c for c in self.cfg["commands"] if c["action"] == "shutdown")
+        self.listener._confirm_pending = {
+            "cmd": shutdown, "heard": "shut down computer",
+            "match": self._match(shutdown), "deadline": 1e12,
+        }
+        abort_cmd = {"label": "Abort Shutdown", "action": "abort_shutdown", "enabled": True, "safety": "none", "phrases": []}
+        self.listener._commit_command("cancel shutdown", abort_cmd, self._match(abort_cmd, score=1.0, tier="exact"), self.cfg, skip_confirm=True)
         self.assertIsNone(self.listener._confirm_pending)
 
 

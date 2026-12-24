@@ -283,13 +283,16 @@ class CommandExecutor:
             self._cancel_event.set()
             self._pending_action = None
             self._countdown_remaining = 0
+        # Always attempt OS-level abort as a safety net (covers orphaned scheduled shutdowns).
         ok, _ = _run_cmd(["shutdown", "/a"])
         if pending:
             self._log("(cancel)", f"{pending}: {reason}")
+            logger.info("Cancelled pending action '%s': %s (os_abort=%s)", pending, reason, ok)
             self._set_status("Listening")
             return True
         if ok:
             self._log("(cancel)", "System shutdown aborted")
+            logger.info("Issued OS shutdown /a (no local pending action tracked)")
             self._set_status("Listening")
             return True
         return False
